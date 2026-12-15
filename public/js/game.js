@@ -18,7 +18,7 @@ export function defaultSettings() {
     customCategories: [],
     hardLetters: true,
     maxPlayers: MAX_PLAYERS,
-    letterReroll: true
+    rerollCount: 1
   };
 }
 
@@ -31,7 +31,8 @@ export function sanitizeSettings(input, current, minPlayers) {
   s.roundTime = num(input.roundTime, [60, 90, 120, 180, 240, 300], s.roundTime);
   s.reviewTime = num(input.reviewTime, [20, 30, 45, 60, 90], s.reviewTime);
   s.hardLetters = input.hardLetters === undefined ? current.hardLetters !== false : !!input.hardLetters;
-  s.letterReroll = input.letterReroll === undefined ? current.letterReroll !== false : !!input.letterReroll;
+  s.rerollCount = num(input.rerollCount, [0, 1, 2, 3, 5], current.rerollCount === undefined ? 1 : current.rerollCount);
+  delete s.letterReroll;
   const wantMax = Number(input.maxPlayers === undefined ? current.maxPlayers : input.maxPlayers);
   const floor = Math.max(2, Number(minPlayers) || 0);
   const okMax = PLAYER_CHOICES.filter(x => x >= floor);
@@ -96,7 +97,7 @@ export class Host {
     this.usedLetters = [];
     this.creatorId = null;
     this.letterVotes = [];
-    this.rerolled = false;
+    this.rerollsUsed = 0;
     this.playStart = 0;
     this.cats = [];
     this.answers = {};
@@ -349,6 +350,7 @@ export class Host {
       maxPlayers: this.isPublic ? MAX_PLAYERS : this.settings.maxPlayers,
       rerollVotes: this.letterVotes,
       rerollOpen: this.rerollOpen(),
+      rerollLeft: this.rerollsLeft(),
       remaining: this.endsAt ? Math.max(0, this.endsAt - t) : null,
       phaseTotal: this.phaseTotal,
       autoStart: this.autoStartAt ? Math.max(0, this.autoStartAt - t) : null,
@@ -521,9 +523,13 @@ export class Host {
     return letter;
   }
 
+  rerollsLeft() {
+    const max = this.isPublic ? 1 : this.settings.rerollCount === undefined ? 1 : this.settings.rerollCount;
+    return Math.max(0, max - this.rerollsUsed);
+  }
+
   rerollOpen() {
-    if (this.isPublic ? false : this.settings.letterReroll === false) return false;
-    if (this.rerolled) return false;
+    if (this.rerollsLeft() <= 0) return false;
     if (this.phase === 'countdown') return true;
     return this.phase === 'playing' && this.now() - this.playStart <= 30000;
   }
@@ -556,7 +562,7 @@ export class Host {
       guard += 1;
     }
     this.letter = next;
-    this.rerolled = true;
+    this.rerollsUsed += 1;
     this.letterVotes = [];
     this.answers = {};
     this.used = {};
@@ -572,7 +578,7 @@ export class Host {
     this.round += 1;
     this.letter = this.pickLetter();
     this.letterVotes = [];
-    this.rerolled = false;
+    this.rerollsUsed = 0;
     this.cats = this.settings.categories.slice();
     this.answers = {};
     this.used = {};

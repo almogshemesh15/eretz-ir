@@ -117,7 +117,7 @@ app.topbar = topbar;
 function confirmLeave() {
   if (!app.session) return;
   const playing = app.state && !['lobby', 'final'].includes(app.state.phase);
-  modal('לצאת מהחדר?', h('p', null, playing ? 'באמצע משחק, יציאה תבטל את הרווח שלכם מהמשחק.' : isHost() ? 'המארח יעבור לשחקן אחר.' : 'אפשר תמיד להצטרף שוב עם הקוד.'), close => [
+  modal(playing ? 'לפרוש מהמשחק?' : 'לצאת מהחדר?', h('p', null, playing ? 'תחזרו ללובי, ההשתתפות שלכם במשחק תיגמר ולא תקבלו רווח ממנו. שאר השחקנים ימשיכו לשחק.' : isHost() ? 'המארח יעבור לשחקן אחר.' : 'אפשר תמיד להצטרף שוב עם הקוד.'), close => [
     h('button', { class: 'btn', onClick: close }, 'להישאר'),
     h(
       'button',
@@ -128,9 +128,13 @@ function confirmLeave() {
           leaveRoom('');
         }
       },
-      'יציאה'
+      playing ? 'פרישה' : 'יציאה'
     )
   ]);
+}
+
+function leaveBtn() {
+  return h('button', { class: 'icon-btn leave-btn', title: 'פרישה מהמשחק', onClick: confirmLeave }, '🚪');
 }
 
 function resetRoom() {
@@ -268,7 +272,7 @@ function rerollBox() {
           app.session.send({ type: 'rerollLetter', on: !iVoted });
         }
       },
-      '🎲 ' + (iVoted ? 'ביטול הצבעה' : 'להגריל אות מחדש') + ' (' + votes + '/' + need + ')'
+      '🎲 ' + (iVoted ? 'ביטול הצבעה' : 'להגריל אות מחדש') + ' (' + votes + '/' + need + ')' + (st.rerollLeft > 1 ? ' · נשארו ' + st.rerollLeft : '')
     )
   );
   return box;
@@ -278,7 +282,7 @@ function viewCountdown() {
   const st = app.state;
   const letterEl = h('div', { class: 'letter-big spin' }, '?');
   const num = h('div', { class: 'count-num js-count' }, '');
-  const el = h('div', { class: 'big-center' }, h('div', { class: 'pill' }, 'סיבוב ' + st.round + ' מתוך ' + st.totalRounds), h('h2', null, 'האות היא...'), letterEl, num, h('div', { class: 'muted' }, st.cats.map(c => categoryEmoji(c) + ' ' + c).join('  ·  ')), h('div', { id: 'reroll-slot' }, rerollBox()));
+  const el = h('div', { class: 'big-center' }, h('div', { class: 'pill' }, 'סיבוב ' + st.round + ' מתוך ' + st.totalRounds), h('h2', null, 'האות היא...'), letterEl, num, h('div', { class: 'muted' }, st.cats.map(c => categoryEmoji(c) + ' ' + c).join('  ·  ')), h('div', { id: 'reroll-slot' }, rerollBox()), h('button', { class: 'btn tiny', style: { marginTop: '18px' }, onClick: confirmLeave }, '🚪 פרישה מהמשחק'));
   const letters = 'אבגדהוזחטיכלמנסעפצקרשת';
   let n = 0;
   const spin = setInterval(() => {
@@ -532,7 +536,7 @@ function settingsCard(editable) {
   }
   card.appendChild(catSetting);
   card.appendChild(h('div', { class: 'setting' }, h('label', { class: 'lbl' }, 'מספר משתתפים מקסימלי'), chipGroup([2, 3, 4, 5, 6, 8, 10, 12].filter(x => x >= Math.max(2, app.state.players.length) || x === s.maxPlayers), s.maxPlayers, editable, x => x, v => sendSettings({ maxPlayers: v }))));
-  card.appendChild(toggleRow('הצבעה להגרלת אות מחדש', 'אם רוב השחקנים מבקשים, האות מוגרלת שוב (פעם אחת בסיבוב)', s.letterReroll !== false, editable, v => sendSettings({ letterReroll: v })));
+  card.appendChild(h('div', { class: 'setting' }, h('label', { class: 'lbl' }, 'הגרלת אות מחדש בהצבעת רוב (פעמים בכל סיבוב)'), chipGroup([0, 1, 2, 3, 5], s.rerollCount === undefined ? 1 : s.rerollCount, editable, x => (x === 0 ? 'ללא' : x), v => sendSettings({ rerollCount: v }))));
   card.appendChild(toggleRow('אותיות קשות', 'כולל ו׳, ז׳, ט׳, ע׳, צ׳, ג׳ בהגרלה', s.hardLetters, editable, v => sendSettings({ hardLetters: v })));
   card.appendChild(h('div', { class: 'setting', style: { marginTop: '14px' } }, h('label', { class: 'lbl' }, 'זמן לבדיקת תשובות'), chipGroup([20, 30, 45, 60, 90], s.reviewTime, editable, x => x + ' שנ׳', v => sendSettings({ reviewTime: v }))));
   return card;
@@ -694,7 +698,7 @@ function viewPlaying() {
     h(
       'div',
       { class: 'game-head' },
-      h('div', { class: 'row' }, h('div', { class: 'letter-chip' }, st.letter), h('div', { class: 'grow' }, h('div', { style: { fontWeight: 800 } }, 'סיבוב ' + st.round + ' מתוך ' + st.totalRounds), h('div', { class: 'muted small' }, 'כתבו מילים שמתחילות ב-' + st.letter)), h('div', { class: 'timer-num js-timer' }, fmtTime(st.remaining || 0))),
+      h('div', { class: 'row' }, h('div', { class: 'letter-chip' }, st.letter), h('div', { class: 'grow' }, h('div', { style: { fontWeight: 800 } }, 'סיבוב ' + st.round + ' מתוך ' + st.totalRounds), h('div', { class: 'muted small' }, 'כתבו מילים שמתחילות ב-' + st.letter)), h('div', { class: 'timer-num js-timer' }, fmtTime(st.remaining || 0)), leaveBtn()),
       h('div', { class: 'bar' }, h('i', { class: 'js-bar' }))
     )
   );
@@ -835,7 +839,7 @@ function viewReview() {
     h(
       'div',
       { class: 'game-head' },
-      h('div', { class: 'row' }, h('div', { class: 'letter-chip' }, st.letter), h('div', { class: 'grow' }, h('div', { style: { fontWeight: 800 } }, 'בדיקת תשובות'), h('div', { class: 'muted small' }, 'לחצו 👎 על תשובה שלא נראית נכונה')), h('div', { class: 'timer-num js-timer' }, st.remaining === null ? '' : fmtTime(st.remaining))),
+      h('div', { class: 'row' }, h('div', { class: 'letter-chip' }, st.letter), h('div', { class: 'grow' }, h('div', { style: { fontWeight: 800 } }, 'בדיקת תשובות'), h('div', { class: 'muted small' }, 'לחצו 👎 על תשובה שלא נראית נכונה')), h('div', { class: 'timer-num js-timer' }, st.remaining === null ? '' : fmtTime(st.remaining)), leaveBtn()),
       h('div', { class: 'bar' }, h('i', { class: 'js-bar' }))
     )
   );
