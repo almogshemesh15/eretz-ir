@@ -1,32 +1,15 @@
-import { HostSession, ClientSession, newCode, normalizeCode, newToken } from './net.js';
+import { app, auth } from './state.js';
+import { Conn } from './net.js';
 import { CATEGORIES, firstLetter, clean, fold } from './words.js';
-import { categoryEmoji, SCORE, MAX_PLAYERS, MAX_CATEGORIES } from './game.js';
-import { h, clear, store, sfx, isSoundOn, setSound, confetti, toast, floatEmoji, hueOf, fmtTime, copyText, modal, vibrate } from './util.js';
+import { categoryEmoji, MAX_PLAYERS, MAX_CATEGORIES } from './game.js';
+import { h, clear, store, sfx, isSoundOn, setSound, confetti, toast, floatEmoji, fmtTime, copyText, modal, vibrate } from './util.js';
+import { avatarEl as avatar, nameEl } from './ui.js';
+import { renderLoading, renderAuth, renderHub, refreshHub, handleHubMessages, logout, stopOwnerPoll } from './screens.js';
 
-const EMOJIS = ['😎', '🦄', '🐯', '🦊', '🐼', '🐸', '🐵', '🦁', '🐧', '🐙', '🦉', '🐲', '👻', '🤖', '👽', '🎃', '🍕', '🍉', '🌈', '⚡', '🚀', '🎸', '⚽', '👑'];
 const REACTIONS = ['😂', '🔥', '👏', '🤔', '😱', '❤️', '🙄', '🤮'];
 const root = document.getElementById('app');
-
-const app = {
-  session: null,
-  state: null,
-  me: null,
-  chat: [],
-  unread: 0,
-  chatOpen: false,
-  profile: store.get('eretz-profile', null) || { name: '', emoji: EMOJIS[Math.floor(Math.random() * EMOJIS.length)] },
-  answers: {},
-  endLocal: null,
-  viewKey: null,
-  view: null,
-  lastSec: null,
-  lostAt: 0,
-  wake: null,
-  sendTimer: null,
-  persistTimer: null,
-  inputs: {},
-  busy: false
-};
+const BOT_LEVEL_LABEL = { easy: 'קל', medium: 'בינוני', hard: 'קשה' };
+let updatePoll = null;
 
 function applyTheme() {
   const t = store.get('eretz-theme', null);
@@ -34,37 +17,26 @@ function applyTheme() {
   document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
 }
 
+function applySkin() {
+  const t = app.user && app.user.equipped ? app.user.equipped.theme : '';
+  document.documentElement.setAttribute('data-skin', t || '');
+}
+
 function toggleTheme() {
   const cur = document.documentElement.getAttribute('data-theme');
   store.set('eretz-theme', cur === 'dark' ? 'light' : 'dark');
   applyTheme();
   if (app.state) route(true);
-  else renderHome();
+  else if (app.screen === 'hub') renderHub();
+  else if (app.screen === 'auth') renderAuth();
 }
 
-function getToken() {
-  let t = store.sget('eretz-token', null);
-  if (!t) {
-    t = newToken();
-    store.sset('eretz-token', t);
-  }
-  return t;
-}
-
-function stats() {
-  return store.get('eretz-stats', { games: 0, wins: 0 });
-}
-
-function avatar(p, cls) {
-  return h('div', { class: 'avatar ' + (cls || ''), style: { '--h': hueOf(p.id) } }, p.emoji);
+function isHost() {
+  return !!app.state && !!app.session && app.state.hostId === app.session.selfId;
 }
 
 function playerOf(id) {
   return app.state ? app.state.players.find(p => p.id === id) : null;
-}
-
-function isHost() {
-  return !!app.state && app.state.hostId === app.session.selfId;
 }
 
 function showRules() {
@@ -73,33 +45,52 @@ function showRules() {
     h(
       'div',
       null,
-      h('p', null, 'בכל סיבוב יוצאת אות אקראית. צריך למלא לכל קטגוריה (ארץ, עיר, חי, צומח, דומם ועוד) מילה שמתחילה באות הזאת, מהר ככל האפשר.'),
+      h('p', null, 'בכל סיבוב יוצאת אות אקראית. צריך למלא לכל קטגוריה מילה שמתחילה באות הזאת, לפני שהזמן נגמר.'),
       h(
         'ol',
         null,
-        h('li', null, 'כשסיימתם למלא הכול לוחצים "סיימתי!". לשאר השחקנים נשארות עוד כמה שניות לסיים.'),
+        h('li', null, 'הסיבוב נגמר כשהטיימר מגיע לאפס, אז אפשר לשפר תשובות עד הרגע האחרון.'),
         h('li', null, 'אחרי הסיבוב כולם רואים את כל התשובות. אפשר ללחוץ 👎 על תשובה שנראית לכם לא נכונה. אם רוב השחקנים מסכימים, התשובה נפסלת.'),
         h('li', null, 'תשובות שנמצאות במילון של המשחק מסומנות ב-✓ וקשה לפסול אותן (צריך שכל השחקנים יסכימו).')
       ),
       h('h3', { style: { margin: '12px 0 6px' } }, 'ניקוד'),
+      h('ul', null, h('li', null, '10 נקודות: תשובה נכונה שרק אתם כתבתם'), h('li', null, '5 נקודות: תשובה נכונה שגם שחקן אחר כתב'), h('li', null, '0 נקודות: ריק, לא מתחיל באות או נפסל')),
+      h('h3', { style: { margin: '12px 0 6px' } }, 'מטבעות ופריטים'),
       h(
         'ul',
         null,
-        h('li', null, SCORE.solo + ' נקודות: התשובה היחידה בקטגוריה (אם הבונוס פעיל)'),
-        h('li', null, SCORE.unique + ' נקודות: תשובה תקינה שאף אחד אחר לא כתב'),
-        h('li', null, SCORE.shared + ' נקודות: תשובה תקינה שגם שחקן אחר כתב'),
-        h('li', null, '0 נקודות: ריק, לא מתחיל באות או נפסל'),
-        h('li', null, '+' + SCORE.stop + ' בונוס למי שעצר את הסיבוב וכל התשובות שלו תקינות')
-      ),
-      h('p', { class: 'muted small' }, 'המשחק רץ ישירות בין הטלפונים והמחשבים של השחקנים. המארח צריך להשאיר את הדף פתוח לאורך המשחק.')
+        h('li', null, 'בסוף כל משחק מקבלים מטבעות וניסיון. ניצחון נותן בונוס גדול.'),
+        h('li', null, 'משחק נגד בוטים נותן 40% מהרווח הרגיל.'),
+        h('li', null, '💡 רמז חושף את תחילת מילה נכונה. ✖️ כפל מכפיל קטגוריה אחת. 🛡️ מגן מציל תשובה מפסילה בבדיקה.'),
+        h('li', null, 'בחנות קונים אווטארים, מסגרות, אפקטים, תארים וצבעים.')
+      )
     )
   );
+}
+
+function confirmLogout() {
+  modal('להתנתק?', h('p', null, 'תמיד אפשר להתחבר שוב עם האימייל והסיסמה.'), close => [
+    h('button', { class: 'btn', onClick: close }, 'ביטול'),
+    h(
+      'button',
+      {
+        class: 'btn accent',
+        onClick: () => {
+          close();
+          resetRoom();
+          logout();
+        }
+      },
+      'התנתקות'
+    )
+  ]);
 }
 
 function topbar(title, inRoom) {
   const bar = h('div', { class: 'topbar' });
   if (inRoom) bar.appendChild(h('button', { class: 'icon-btn', title: 'יציאה', onClick: confirmLeave }, '🚪'));
-  bar.appendChild(h('div', { class: 'title' }, title || ''));
+  else if (app.user) bar.appendChild(h('button', { class: 'icon-btn', title: 'התנתקות', onClick: confirmLogout }, '🔒'));
+  bar.appendChild(h('div', { class: 'title' }, title || (inRoom ? '' : h('span', { class: 'mini-logo' }, 'ארץ עיר'))));
   bar.appendChild(h('button', { class: 'icon-btn', title: 'חוקים', onClick: showRules }, '❓'));
   bar.appendChild(
     h(
@@ -119,10 +110,12 @@ function topbar(title, inRoom) {
   bar.appendChild(h('button', { class: 'icon-btn', title: 'מצב כהה', onClick: toggleTheme }, document.documentElement.getAttribute('data-theme') === 'dark' ? '☀️' : '🌙'));
   return bar;
 }
+app.topbar = topbar;
 
 function confirmLeave() {
   if (!app.session) return;
-  modal('לצאת מהחדר?', h('p', null, isHost() ? 'אתם המארחים. יציאה תסגור את החדר לכל השחקנים.' : 'אפשר תמיד להצטרף שוב עם הקוד.'), close => [
+  const playing = app.state && !['lobby', 'final'].includes(app.state.phase);
+  modal('לצאת מהחדר?', h('p', null, playing ? 'באמצע משחק, יציאה תבטל את הרווח שלכם מהמשחק.' : isHost() ? 'המארח יעבור לשחקן אחר.' : 'אפשר תמיד להצטרף שוב עם הקוד.'), close => [
     h('button', { class: 'btn', onClick: close }, 'להישאר'),
     h(
       'button',
@@ -138,8 +131,7 @@ function confirmLeave() {
   ]);
 }
 
-function leaveRoom(message) {
-  const s = app.session;
+function resetRoom() {
   app.session = null;
   app.state = null;
   app.me = null;
@@ -149,15 +141,30 @@ function leaveRoom(message) {
   app.unread = 0;
   app.chatOpen = false;
   app.endLocal = null;
-  store.del('eretz-host');
-  store.sdel('eretz-client');
-  if (s) s.close();
+  app.autoLocal = null;
+  app.hints = {};
+  app.doubleCat = null;
+  app.shieldCat = null;
+  app.answers = {};
   releaseWake();
   document.getElementById('conn-banner').hidden = true;
   document.getElementById('chat-dock').textContent = '';
+}
+
+function leaveRoom(message, skipSend) {
+  if (!skipSend) app.conn.send({ type: 'leaveRoom' });
+  resetRoom();
   history.replaceState(null, '', location.pathname);
-  renderHome();
+  renderHub();
   if (message) toast(message, 'warn');
+}
+
+function makeSession(code) {
+  return {
+    code,
+    selfId: app.user.uid,
+    send: m => app.conn.send({ type: 'room', m })
+  };
 }
 
 async function requestWake() {
@@ -182,369 +189,6 @@ function releaseWake() {
   app.wake = null;
 }
 
-function saveProfile(name, emoji) {
-  app.profile = { name: String(name || '').trim().slice(0, 14), emoji };
-  store.set('eretz-profile', app.profile);
-}
-
-function errorText(err) {
-  const t = err && err.type;
-  if (t === 'peer-unavailable') return 'החדר לא נמצא. בדקו את הקוד, או שהמארח כבר סגר את החדר.';
-  if (t === 'full') return 'החדר מלא.';
-  if (t === 'unavailable-id') return 'הקוד כבר תפוס, נסו שוב.';
-  if (t === 'timeout') return 'ההתחברות ארכה יותר מדי. בדקו חיבור לאינטרנט ונסו שוב.';
-  if (t === 'network' || t === 'socket-error' || t === 'socket-closed' || t === 'server-error') return 'אין חיבור לשרת ההתחברות. בדקו את האינטרנט ונסו שוב.';
-  if (t === 'browser-incompatible') return 'הדפדפן לא תומך. נסו Chrome או Safari עדכניים.';
-  return 'משהו השתבש בהתחברות. נסו שוב.';
-}
-
-function setBusy(text) {
-  clear(root);
-  root.appendChild(h('div', { class: 'big-center' }, h('div', { class: 'letter-big spin' }, '?'), h('h2', null, text)));
-}
-
-function attach(session) {
-  app.session = session;
-  session.on('message', handleMsg);
-  session.on('lost', () => {
-    app.lostAt = Date.now();
-    document.getElementById('conn-banner').hidden = false;
-  });
-  session.on('connected', msg => {
-    document.getElementById('conn-banner').hidden = true;
-    if (msg && Array.isArray(msg.chat) && !app.chat.length) app.chat = msg.chat.slice(-60);
-  });
-  session.on('hostGone', () => leaveRoom('החיבור למארח נותק'));
-  session.on('neterror', err => {
-    if (err && (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error')) toast('בעיית רשת, מנסים להתאושש...', 'warn');
-  });
-}
-
-async function createRoom(resume) {
-  const name = app.profile.name;
-  if (!name) return toast('איך קוראים לך?', 'warn');
-  if (app.busy) return;
-  app.busy = true;
-  setBusy(resume ? 'חוזרים לחדר...' : 'יוצרים חדר...');
-  const token = resume ? resume.token : getToken();
-  let code = resume ? resume.code : newCode();
-  let lastErr = null;
-  for (let i = 0; i < 4; i++) {
-    const s = new HostSession(code, app.profile, token, resume ? resume.data : null);
-    attach(s);
-    try {
-      await s.open(resume ? 14 : 1);
-      store.sset('eretz-token', token);
-      app.busy = false;
-      requestWake();
-      persistHost();
-      return;
-    } catch (err) {
-      lastErr = err;
-      app.session = null;
-      if (!resume && err && err.type === 'unavailable-id') {
-        code = newCode();
-        continue;
-      }
-      break;
-    }
-  }
-  app.busy = false;
-  renderHome();
-  toast(errorText(lastErr), 'warn');
-}
-
-async function joinRoom(rawCode, silent) {
-  const code = normalizeCode(rawCode);
-  if (code.length !== 5) return toast('הקוד הוא 5 תווים', 'warn');
-  if (!app.profile.name) return toast('איך קוראים לך?', 'warn');
-  if (app.busy) return;
-  app.busy = true;
-  setBusy('מתחברים לחדר ' + code + '...');
-  const token = getToken();
-  const s = new ClientSession(code, app.profile, token);
-  attach(s);
-  try {
-    await s.open();
-    store.sset('eretz-client', { code });
-    app.busy = false;
-    requestWake();
-  } catch (err) {
-    app.busy = false;
-    app.session = null;
-    try {
-      s.close();
-    } catch (e) {
-      app.session = null;
-    }
-    store.sdel('eretz-client');
-    renderHome(code);
-    toast(errorText(err), 'warn');
-  }
-}
-
-function persistHost() {
-  if (!app.session || !app.session.isHost || !app.session.game) return;
-  if (app.persistTimer) return;
-  app.persistTimer = setTimeout(() => {
-    app.persistTimer = null;
-    if (!app.session || !app.session.isHost || !app.session.game) return;
-    store.set('eretz-host', { code: app.session.code, token: app.session.selfId, ts: Date.now(), data: app.session.game.serialize() });
-  }, 400);
-}
-
-function handleMsg(msg) {
-  if (!msg) return;
-  switch (msg.type) {
-    case 'state':
-      onState(msg.state);
-      break;
-    case 'chat':
-      app.chat.push(msg.entry);
-      if (app.chat.length > 80) app.chat.shift();
-      if (msg.entry.from !== app.session.selfId) {
-        if (!app.chatOpen) {
-          app.unread += 1;
-          sfx.chat();
-        }
-      }
-      renderChat();
-      break;
-    case 'react': {
-      const p = playerOf(msg.from);
-      floatEmoji(msg.emoji, p ? p.name : '');
-      break;
-    }
-    case 'toast':
-      toast(msg.text);
-      break;
-    case 'stopped': {
-      const p = playerOf(msg.pid);
-      sfx.stop();
-      vibrate(200);
-      if (p && msg.pid !== app.session.selfId) toast('✋ ' + p.name + ' סיים/ה!', 'warn');
-      break;
-    }
-    case 'kicked':
-      leaveRoom('הוצאת מהחדר');
-      break;
-    case 'hostLeft':
-      leaveRoom('המארח סגר את החדר');
-      break;
-  }
-}
-
-function onState(state) {
-  const prev = app.state;
-  app.state = state;
-  app.endLocal = state.remaining === null ? null : Date.now() + state.remaining;
-  app.me = state.players.find(p => p.id === app.session.selfId) || null;
-  if (!app.me) {
-    leaveRoom('את/ה לא בחדר יותר');
-    return;
-  }
-  if (app.session.isHost) persistHost();
-  const key = state.phase + ':' + (state.phase === 'lobby' ? 0 : state.round);
-  if (key !== app.viewKey) {
-    onPhaseChange(prev, state);
-    app.viewKey = key;
-    route(true);
-  } else {
-    route(false);
-  }
-  if (!document.querySelector('.chat-fab')) renderChat();
-}
-
-function restoreAnswers(state) {
-  let restored = {};
-  const saved = store.sget('eretz-answers', null);
-  if (saved && saved.code === state.code && saved.round === state.round && saved.answers) restored = saved.answers;
-  if (app.session.isHost && app.session.game && app.session.game.answers[app.session.selfId]) {
-    const fromGame = app.session.game.answers[app.session.selfId];
-    for (const c of Object.keys(fromGame)) if (fromGame[c] && !restored[c]) restored[c] = fromGame[c];
-  }
-  return restored;
-}
-
-function onPhaseChange(prev, state) {
-  const before = prev ? prev.phase : null;
-  if (!prev && (state.phase === 'playing' || state.phase === 'collecting')) {
-    app.answers = restoreAnswers(state);
-    if (state.phase === 'collecting') flushAnswers();
-    return;
-  }
-  if (state.phase === 'countdown') {
-    app.answers = {};
-    sfx.join();
-  } else if (state.phase === 'playing') {
-    app.answers = {};
-    sfx.go();
-    vibrate(120);
-  } else if (state.phase === 'collecting') {
-    flushAnswers();
-    sfx.end();
-  } else if (state.phase === 'results') {
-    sfx.score();
-  } else if (state.phase === 'final' && before !== 'final') {
-    sfx.win();
-    confetti('big');
-    const st = stats();
-    st.games += 1;
-    const top = Math.max(...state.players.map(p => p.score));
-    if (app.me && app.me.score === top && top > 0) st.wins += 1;
-    store.set('eretz-stats', st);
-  } else if (state.phase === 'lobby' && before && before !== 'lobby') {
-    app.answers = {};
-  }
-}
-
-function route(fresh) {
-  const st = app.state;
-  if (!st) return;
-  if (!fresh && app.view && app.view.update) {
-    app.view.update();
-    return;
-  }
-  const y = window.scrollY;
-  clear(root);
-  let view;
-  if (st.phase === 'lobby') view = viewLobby();
-  else if (st.phase === 'countdown') view = viewCountdown();
-  else if (st.phase === 'playing' || st.phase === 'collecting') view = viewPlaying();
-  else if (st.phase === 'review') view = viewReview();
-  else if (st.phase === 'results') view = viewResults();
-  else view = viewFinal();
-  app.view = view;
-  root.appendChild(view.el);
-  if (view.after) view.after();
-  const same = app.lastRouteKey === app.viewKey;
-  app.lastRouteKey = app.viewKey;
-  window.scrollTo(0, same ? y : 0);
-}
-
-function renderHome(prefillCode) {
-  app.view = null;
-  app.viewKey = null;
-  clear(root);
-  const params = new URLSearchParams(location.search);
-  const urlCode = prefillCode || normalizeCode(params.get('room') || '');
-  const nameInput = h('input', {
-    type: 'text',
-    maxlength: '14',
-    placeholder: 'השם שלך',
-    value: app.profile.name,
-    autocomplete: 'off',
-    onInput: e => saveProfile(e.target.value, app.profile.emoji)
-  });
-  const grid = h('div', { class: 'emoji-grid' });
-  const drawEmojis = () => {
-    clear(grid);
-    for (const e of EMOJIS) {
-      grid.appendChild(
-        h(
-          'button',
-          {
-            class: 'emoji-opt' + (e === app.profile.emoji ? ' sel' : ''),
-            onClick: () => {
-              saveProfile(nameInput.value, e);
-              sfx.click();
-              drawEmojis();
-            }
-          },
-          e
-        )
-      );
-    }
-  };
-  drawEmojis();
-  const codeInput = h('input', {
-    type: 'text',
-    class: 'code-input ltr',
-    maxlength: '5',
-    placeholder: 'קוד חדר',
-    value: urlCode,
-    autocomplete: 'off',
-    autocapitalize: 'characters',
-    onInput: e => {
-      e.target.value = normalizeCode(e.target.value);
-    },
-    onKeydown: e => {
-      if (e.key === 'Enter') doJoin();
-    }
-  });
-  const doJoin = () => {
-    saveProfile(nameInput.value, app.profile.emoji);
-    joinRoom(codeInput.value);
-  };
-  const saved = store.get('eretz-host', null);
-  const resumable = saved && Date.now() - saved.ts < 6 * 3600 * 1000 && saved.data && saved.data.phase !== 'final';
-  const st = stats();
-  root.appendChild(
-    h(
-      'div',
-      null,
-      topbar('', false),
-      h('div', { class: 'hero' }, h('span', { class: 'globe' }, '🌍'), h('div', { class: 'logo' }, h('span', null, 'ארץ'), h('span', null, 'עיר')), h('p', { class: 'muted' }, 'המשחק הקלאסי, אונליין עם החברים. בלי הרשמה, בלי התקנה.')),
-      resumable
-        ? h(
-            'div',
-            { class: 'card' },
-            h('h3', null, '🔁 יש לך חדר פתוח'),
-            h('p', { class: 'muted' }, 'חדר ' + saved.code + ' עדיין שמור מהפעם הקודמת. אפשר להמשיך בדיוק מאיפה שעצרתם.'),
-            h(
-              'div',
-              { class: 'row' },
-              h(
-                'button',
-                {
-                  class: 'btn primary grow',
-                  onClick: () => {
-                    saveProfile(nameInput.value || app.profile.name, app.profile.emoji);
-                    createRoom(saved);
-                  }
-                },
-                'המשך בחדר ' + saved.code
-              ),
-              h(
-                'button',
-                {
-                  class: 'btn',
-                  onClick: () => {
-                    store.del('eretz-host');
-                    renderHome();
-                  }
-                },
-                'מחק'
-              )
-            )
-          )
-        : null,
-      h('div', { class: 'card' }, h('h3', null, '🙂 מי אתם?'), nameInput, h('div', { style: { height: '12px' } }), grid),
-      h(
-        'div',
-        { class: 'card' },
-        h('h3', null, '🎮 להתחיל לשחק'),
-        h(
-          'button',
-          {
-            class: 'btn primary big block',
-            onClick: () => {
-              saveProfile(nameInput.value, app.profile.emoji);
-              createRoom(null);
-            }
-          },
-          'יצירת חדר חדש'
-        ),
-        h('div', { class: 'center muted', style: { margin: '14px 0' } }, 'או הצטרפו לחדר של חבר'),
-        h('div', { class: 'row' }, h('div', { class: 'grow' }, codeInput), h('button', { class: 'btn accent big', onClick: doJoin }, 'הצטרפות'))
-      ),
-      h('div', { class: 'center muted small' }, st.games ? 'שיחקת ' + st.games + ' משחקים · ניצחת ב-' + st.wins : 'אפשר לשחק מהטלפון, מהטאבלט או מהמחשב'),
-      h('div', { class: 'center', style: { marginTop: '14px' } }, h('button', { class: 'btn ghost', onClick: showRules }, 'איך משחקים?'))
-    )
-  );
-  if (urlCode && !app.profile.name) nameInput.focus();
-}
-
 function copyLink() {
   const url = location.origin + location.pathname + '?room=' + app.state.code;
   copyText(url).then(ok => toast(ok ? 'הקישור הועתק, שלחו לחברים!' : url));
@@ -555,45 +199,6 @@ function shareLink() {
   if (navigator.share) {
     navigator.share({ title: 'ארץ עיר', text: 'בואו לשחק ארץ עיר! קוד החדר: ' + app.state.code, url }).catch(() => {});
   } else copyLink();
-}
-
-function editProfile() {
-  const input = h('input', { type: 'text', maxlength: '14', value: app.me.name });
-  let emoji = app.me.emoji;
-  const grid = h('div', { class: 'emoji-grid' });
-  const draw = () => {
-    clear(grid);
-    for (const e of EMOJIS)
-      grid.appendChild(
-        h(
-          'button',
-          {
-            class: 'emoji-opt' + (e === emoji ? ' sel' : ''),
-            onClick: () => {
-              emoji = e;
-              draw();
-            }
-          },
-          e
-        )
-      );
-  };
-  draw();
-  modal('הפרופיל שלי', h('div', null, input, h('div', { style: { height: '12px' } }), grid), close => [
-    h('button', { class: 'btn', onClick: close }, 'ביטול'),
-    h(
-      'button',
-      {
-        class: 'btn primary',
-        onClick: () => {
-          saveProfile(input.value || app.me.name, emoji);
-          app.session.send({ type: 'profile', name: app.profile.name, emoji });
-          close();
-        }
-      },
-      'שמירה'
-    )
-  ]);
 }
 
 function sendSettings(patch) {
@@ -638,11 +243,196 @@ function toggleRow(label, desc, value, editable, onChange) {
   );
 }
 
+function viewCountdown() {
+  const st = app.state;
+  const letterEl = h('div', { class: 'letter-big spin' }, '?');
+  const num = h('div', { class: 'count-num js-count' }, '');
+  const el = h('div', { class: 'big-center' }, h('div', { class: 'pill' }, 'סיבוב ' + st.round + ' מתוך ' + st.totalRounds), h('h2', null, 'האות היא...'), letterEl, num, h('div', { class: 'muted' }, st.cats.map(c => categoryEmoji(c) + ' ' + c).join('  ·  ')));
+  const letters = 'אבגדהוזחטיכלמנסעפצקרשת';
+  let n = 0;
+  const spin = setInterval(() => {
+    n += 1;
+    if (!app.state || app.state.phase !== 'countdown' || !letterEl.isConnected) {
+      clearInterval(spin);
+      return;
+    }
+    if (n > 15) {
+      clearInterval(spin);
+      letterEl.className = 'letter-big land';
+      letterEl.textContent = app.state.letter;
+      sfx.tick();
+    } else {
+      letterEl.textContent = letters[Math.floor(Math.random() * letters.length)];
+      if (n % 2 === 0) sfx.tickLow();
+    }
+  }, 120);
+  return { el, update() {} };
+}
+
+function sendAnswers() {
+  if (!app.session || !app.state) return;
+  app.session.send({ type: 'answers', round: app.state.round, answers: app.answers });
+}
+
+function flushAnswers() {
+  if (app.sendTimer) {
+    clearTimeout(app.sendTimer);
+    app.sendTimer = null;
+  }
+  sendAnswers();
+}
+
+function scheduleSend() {
+  if (app.sendTimer) clearTimeout(app.sendTimer);
+  app.sendTimer = setTimeout(() => {
+    app.sendTimer = null;
+    sendAnswers();
+  }, 350);
+}
+
+function handleMsg(msg) {
+  if (!msg) return;
+  switch (msg.type) {
+    case 'state':
+      onState(msg.state);
+      break;
+    case 'chat':
+      app.chat.push(msg.entry);
+      if (app.chat.length > 80) app.chat.shift();
+      if (msg.entry.from !== app.session.selfId && !app.chatOpen) {
+        app.unread += 1;
+        sfx.chat();
+      }
+      renderChat();
+      break;
+    case 'react': {
+      const p = playerOf(msg.from);
+      floatEmoji(msg.emoji, p ? p.name : '');
+      break;
+    }
+    case 'toast':
+      toast(msg.text);
+      break;
+    case 'hint':
+      app.hints[msg.cat] = msg.text;
+      sfx.click();
+      if (app.view && app.view.update) app.view.update();
+      break;
+    case 'itemUsed':
+      if (msg.item === 'double') app.doubleCat = msg.cat;
+      if (msg.item === 'shield') app.shieldCat = msg.cat;
+      sfx.vote();
+      if (app.view && app.view.update) app.view.update();
+      break;
+    case 'notice':
+      toast(msg.text, 'warn');
+      break;
+    case 'myAnswers':
+      if (app.state && msg.round === app.state.round && msg.answers) {
+        let changed = false;
+        for (const c of Object.keys(msg.answers)) {
+          if (msg.answers[c] && !app.answers[c]) {
+            app.answers[c] = msg.answers[c];
+            if (app.inputs[c]) app.inputs[c].value = msg.answers[c];
+            changed = true;
+          }
+        }
+        if (changed && app.view && app.view.update) app.view.update();
+      }
+      break;
+    case 'kicked':
+      leaveRoom('הוצאת מהחדר', true);
+      break;
+  }
+}
+
+function onState(state) {
+  const prev = app.state;
+  app.state = state;
+  app.endLocal = state.remaining === null ? null : Date.now() + state.remaining;
+  app.autoLocal = state.autoStart === null || state.autoStart === undefined ? null : Date.now() + state.autoStart;
+  app.me = state.players.find(p => p.id === app.session.selfId) || null;
+  if (!app.me) {
+    leaveRoom('את/ה לא בחדר יותר', true);
+    return;
+  }
+  const key = state.phase + ':' + (state.phase === 'lobby' ? 0 : state.round);
+  if (key !== app.viewKey) {
+    onPhaseChange(prev, state);
+    app.viewKey = key;
+    route(true);
+  } else {
+    route(false);
+  }
+  if (!document.querySelector('.chat-fab')) renderChat();
+}
+
+function restoreAnswers(state) {
+  const saved = store.sget('eretz-answers', null);
+  if (saved && saved.code === state.code && saved.round === state.round && saved.answers) return saved.answers;
+  return {};
+}
+
+function onPhaseChange(prev, state) {
+  const before = prev ? prev.phase : null;
+  if (!prev && (state.phase === 'playing' || state.phase === 'collecting')) {
+    app.answers = restoreAnswers(state);
+    if (state.phase === 'collecting') flushAnswers();
+    return;
+  }
+  if (state.phase === 'countdown') {
+    app.answers = {};
+    app.hints = {};
+    app.doubleCat = null;
+    app.shieldCat = null;
+    sfx.join();
+  } else if (state.phase === 'playing') {
+    app.answers = {};
+    sfx.go();
+    vibrate(120);
+  } else if (state.phase === 'collecting') {
+    flushAnswers();
+    sfx.end();
+  } else if (state.phase === 'results') {
+    sfx.score();
+  } else if (state.phase === 'final' && before !== 'final') {
+    sfx.win();
+    confetti('big');
+  } else if (state.phase === 'lobby' && before && before !== 'lobby') {
+    app.answers = {};
+    app.hints = {};
+    app.doubleCat = null;
+    app.shieldCat = null;
+  }
+}
+
+function editName() {
+  const input = h('input', { type: 'text', maxlength: '14', value: app.user.name });
+  modal('שינוי שם', input, close => [
+    h('button', { class: 'btn', onClick: close }, 'ביטול'),
+    h(
+      'button',
+      {
+        class: 'btn primary',
+        onClick: () => {
+          const v = input.value.trim();
+          if (v.length < 2) return toast('השם קצר מדי', 'warn');
+          app.conn.send({ type: 'profile', name: v });
+          close();
+        }
+      },
+      'שמירה'
+    )
+  ]);
+}
+
 function settingsCard(editable) {
   const s = app.state.settings;
-  const card = h('div', { class: 'card', id: 'settings-card' }, h('h3', null, '⚙️ הגדרות משחק', editable ? null : h('span', { class: 'muted small' }, '(המארח קובע)')));
-  card.appendChild(h('div', { class: 'setting' }, h('label', { class: 'lbl' }, 'מספר סיבובים'), chipGroup([1, 3, 5, 8, 10, 15], s.rounds, editable, x => x, v => sendSettings({ rounds: v }))));
-  card.appendChild(h('div', { class: 'setting' }, h('label', { class: 'lbl' }, 'זמן לסיבוב'), chipGroup([45, 60, 90, 120, 180, 0], s.roundTime, editable, x => (x === 0 ? 'עד שמישהו עוצר' : x <= 90 ? x + ' שנ׳' : x / 60 + ' דק׳'), v => sendSettings({ roundTime: v }))));
+  const locked = app.state.locked;
+  editable = editable && !locked;
+  const card = h('div', { class: 'card', id: 'settings-card' }, h('h3', null, '⚙️ הגדרות משחק', editable ? null : h('span', { class: 'muted small' }, locked ? '(משחק מהיר, הגדרות קבועות)' : '(המארח קובע)')));
+  card.appendChild(h('div', { class: 'setting' }, h('label', { class: 'lbl' }, 'מספר סיבובים'), chipGroup([1, 2, 3, 4, 5, 6, 8, 10], s.rounds, editable, x => x, v => sendSettings({ rounds: v }))));
+  card.appendChild(h('div', { class: 'setting' }, h('label', { class: 'lbl' }, 'זמן לסיבוב'), chipGroup([60, 90, 120, 180, 240, 300], s.roundTime, editable, x => (x < 120 ? x + ' שנ׳' : x / 60 + ' דק׳'), v => sendSettings({ roundTime: v }))));
   const all = CATEGORIES.map(c => c.id).concat(s.customCategories);
   const catBox = h('div', { class: 'chips' });
   for (const name of all) {
@@ -699,70 +489,87 @@ function settingsCard(editable) {
   }
   card.appendChild(catSetting);
   card.appendChild(toggleRow('אותיות קשות', 'כולל ו׳, ז׳, ט׳, ע׳, צ׳, ג׳ בהגרלה', s.hardLetters, editable, v => sendSettings({ hardLetters: v })));
-  card.appendChild(toggleRow('בונוס תשובה יחידה', SCORE.solo + ' נקודות כשרק שחקן אחד ענה נכון בקטגוריה', s.soloBonus, editable, v => sendSettings({ soloBonus: v })));
-  card.appendChild(toggleRow('בונוס עצירה', '+' + SCORE.stop + ' למי שעוצר עם כל התשובות תקינות', s.stopBonus, editable, v => sendSettings({ stopBonus: v })));
-  card.appendChild(h('div', { class: 'setting', style: { marginTop: '14px' } }, h('label', { class: 'lbl' }, 'שניות אחרי שמישהו עוצר'), chipGroup([5, 10, 15, 20], s.stopGrace, editable, x => x, v => sendSettings({ stopGrace: v }))));
-  card.appendChild(h('div', { class: 'setting' }, h('label', { class: 'lbl' }, 'זמן לבדיקת תשובות'), chipGroup([20, 30, 45, 60, 90], s.reviewTime, editable, x => x + ' שנ׳', v => sendSettings({ reviewTime: v }))));
+  card.appendChild(h('div', { class: 'setting', style: { marginTop: '14px' } }, h('label', { class: 'lbl' }, 'זמן לבדיקת תשובות'), chipGroup([20, 30, 45, 60, 90], s.reviewTime, editable, x => x + ' שנ׳', v => sendSettings({ reviewTime: v }))));
   return card;
+}
+
+function botsCard() {
+  const st = app.state;
+  if (!isHost() || st.isPublic) return null;
+  const full = st.players.length >= MAX_PLAYERS;
+  const add = level => {
+    sfx.click();
+    app.session.send({ type: 'addBot', level });
+  };
+  return h(
+    'div',
+    { class: 'card' },
+    h('h3', null, '🤖 בוטים'),
+    h('div', { class: 'muted small', style: { marginBottom: '8px' } }, 'בוטים משלימים אתכם למשחק. משחק עם בוטים נותן 40% מהרווח הרגיל.'),
+    h('div', { class: 'row' }, ['easy', 'medium', 'hard'].map(l => h('button', { class: 'btn', disabled: full, onClick: () => add(l) }, '+ בוט ' + BOT_LEVEL_LABEL[l])))
+  );
 }
 
 function playersCard(withKick) {
   const st = app.state;
   const box = h('div', { class: 'players' });
   for (const p of st.players) {
+    const removable = withKick && p.id !== app.session.selfId;
     box.appendChild(
       h(
         'div',
         { class: 'pl' + (p.id === app.session.selfId ? ' me' : '') + (p.connected ? '' : ' off') },
         avatar(p),
-        h('div', { style: { minWidth: 0 } }, h('div', { class: 'nm' }, p.name), h('div', { class: 'sub' }, p.isHost ? '👑 מארח' : p.connected ? 'מחובר' : 'מנותק')),
-        withKick && p.id !== app.session.selfId ? h('button', { class: 'kick', title: 'הוצא מהחדר', onClick: () => app.session.send({ type: 'kick', target: p.id }) }, '✕') : null
+        h('div', { style: { minWidth: 0 } }, h('div', { class: 'nm' }, nameEl(p)), h('div', { class: 'sub' }, p.isHost ? '👑 מארח' : p.bot ? '🤖 בוט' : p.connected ? 'רמה ' + p.level : 'מנותק')),
+        removable ? h('button', { class: 'kick', title: p.bot ? 'הסר בוט' : 'הוצא מהחדר', onClick: () => app.session.send(p.bot ? { type: 'removeBot', target: p.id } : { type: 'kick', target: p.id }) }, '✕') : null
       )
     );
   }
-  return h(
-    'div',
-    { class: 'card' },
-    h('h3', null, '👥 שחקנים (' + st.players.length + '/' + MAX_PLAYERS + ')', h('button', { class: 'btn tiny', style: { marginInlineStart: 'auto' }, onClick: editProfile }, '✏️ הפרופיל שלי')),
-    box
-  );
+  return h('div', { class: 'card' }, h('h3', null, '👥 שחקנים (' + st.players.length + '/' + MAX_PLAYERS + ')', h('button', { class: 'btn tiny', style: { marginInlineStart: 'auto' }, onClick: editName }, '✏️ שם')), box);
 }
 
 function viewLobby() {
   const st = app.state;
   const host = isHost();
-  const el = h('div', null, topbar('לובי', true));
-  el.appendChild(
-    h(
-      'div',
-      { class: 'card center' },
-      h('div', { class: 'muted' }, 'קוד החדר'),
-      h('div', { class: 'room-code ltr' }, st.code),
-      h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '10px' } }, h('button', { class: 'btn primary', onClick: shareLink }, '📤 שליחת הזמנה'), h('button', { class: 'btn', onClick: copyLink }, '🔗 העתקת קישור'), h('button', { class: 'btn', onClick: () => copyText(st.code).then(() => toast('הקוד הועתק')) }, 'העתקת קוד'))
-    )
-  );
-  const players = h('div', { id: 'lobby-players' }, playersCard(host));
-  const settings = h('div', { id: 'lobby-settings' }, settingsCard(host));
-  el.appendChild(players);
-  el.appendChild(settings);
+  const el = h('div', null, topbar(st.isPublic ? 'משחק מהיר 🌍' : 'לובי', true));
+  if (st.isPublic) {
+    el.appendChild(h('div', { class: 'card center' }, h('div', { class: 'muted' }, 'משחקים נגד אנשים מכל העולם'), h('div', { class: 'auto-count js-auto-box' }, ''), h('div', { class: 'muted small' }, 'אם לא יצטרף אף אחד תוך חצי דקה, יצטרפו בוטים (40% מהרווח)')));
+  } else {
+    el.appendChild(
+      h(
+        'div',
+        { class: 'card center' },
+        h('div', { class: 'muted' }, 'קוד החדר'),
+        h('div', { class: 'room-code ltr' }, st.code),
+        h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '10px' } }, h('button', { class: 'btn primary', onClick: shareLink }, '📤 שליחת הזמנה'), h('button', { class: 'btn', onClick: copyLink }, '🔗 העתקת קישור'), h('button', { class: 'btn', onClick: () => copyText(st.code).then(() => toast('הקוד הועתק')) }, 'העתקת קוד'))
+      )
+    );
+  }
+  el.appendChild(h('div', { id: 'lobby-players' }, playersCard(host)));
+  const bots = botsCard();
+  el.appendChild(h('div', { id: 'lobby-bots' }, bots));
+  el.appendChild(h('div', { id: 'lobby-settings' }, settingsCard(host)));
   const actions = h('div', { class: 'sticky-actions' }, h('div', { class: 'inner', id: 'lobby-actions' }));
   el.appendChild(actions);
   const fill = () => {
     const box = actions.querySelector('#lobby-actions');
     clear(box);
-    if (host) {
-      const n = app.state.players.filter(p => p.connected).length;
+    const n = app.state.players.length;
+    if (app.state.isPublic) {
+      box.appendChild(h('div', { class: 'waiting grow', style: { margin: 0 } }, n < 2 ? '⏳ מחפשים שחקנים...' : '🎮 המשחק יתחיל אוטומטית'));
+    } else if (host) {
       box.appendChild(
         h(
           'button',
           {
             class: 'btn primary big grow',
+            disabled: n < 2,
             onClick: () => {
               sfx.click();
               app.session.send({ type: 'start' });
             }
           },
-          n < 2 ? '🚀 התחלה (כיף יותר עם חברים)' : '🚀 התחילו משחק! (' + n + ' שחקנים)'
+          n < 2 ? 'הוסיפו חבר או בוט כדי להתחיל' : '🚀 התחילו משחק! (' + n + ' שחקנים)'
         )
       );
     } else {
@@ -777,6 +584,10 @@ function viewLobby() {
       const pl = el.querySelector('#lobby-players');
       clear(pl);
       pl.appendChild(playersCard(isHost()));
+      const bx = el.querySelector('#lobby-bots');
+      clear(bx);
+      const b = botsCard();
+      if (b) bx.appendChild(b);
       const se = el.querySelector('#lobby-settings');
       const focused = document.activeElement && se.contains(document.activeElement) && document.activeElement.tagName === 'INPUT';
       const val = focused ? document.activeElement.value : '';
@@ -795,96 +606,50 @@ function viewLobby() {
   };
 }
 
-function viewCountdown() {
-  const st = app.state;
-  const letterEl = h('div', { class: 'letter-big spin' }, '?');
-  const num = h('div', { class: 'count-num js-count' }, '');
-  const el = h('div', { class: 'big-center' }, h('div', { class: 'pill' }, 'סיבוב ' + st.round + ' מתוך ' + st.totalRounds), h('h2', null, 'האות היא...'), letterEl, num, h('div', { class: 'muted' }, st.cats.map(c => categoryEmoji(c) + ' ' + c).join('  ·  ')));
-  const letters = 'אבגדהוזחטיכלמנסעפצקרשת';
-  let n = 0;
-  const spin = setInterval(() => {
-    n += 1;
-    if (!app.state || app.state.phase !== 'countdown' || !letterEl.isConnected) {
-      clearInterval(spin);
-      return;
-    }
-    if (n > 15) {
-      clearInterval(spin);
-      letterEl.className = 'letter-big land';
-      letterEl.textContent = app.state.letter;
-      sfx.tick();
-    } else {
-      letterEl.textContent = letters[Math.floor(Math.random() * letters.length)];
-      if (n % 2 === 0) sfx.tickLow();
-    }
-  }, 120);
-  return { el, update() {} };
-}
-
-function allValid() {
-  const st = app.state;
-  return st.cats.every(c => {
-    const v = app.answers[c] || '';
-    return clean(v) && firstLetter(v) === st.letter;
-  });
-}
-
-function sendAnswers() {
-  if (!app.session || !app.state) return;
-  app.session.send({ type: 'answers', round: app.state.round, answers: app.answers });
-}
-
-function flushAnswers() {
-  if (app.sendTimer) {
-    clearTimeout(app.sendTimer);
-    app.sendTimer = null;
-  }
-  sendAnswers();
-}
-
-function scheduleSend() {
-  if (app.sendTimer) clearTimeout(app.sendTimer);
-  app.sendTimer = setTimeout(() => {
-    app.sendTimer = null;
-    sendAnswers();
-  }, 350);
-}
-
-function doStop() {
-  if (!allValid()) return;
-  if (app.sendTimer) clearTimeout(app.sendTimer);
-  app.session.send({ type: 'stop', round: app.state.round, answers: app.answers });
-}
-
 function miniPlayers() {
   const st = app.state;
   const box = h('div', { class: 'mini-players' });
   for (const p of st.players.filter(x => x.active)) {
     const pct = st.cats.length ? Math.round((p.filled / st.cats.length) * 100) : 0;
-    box.appendChild(h('div', { class: 'mini' + (p.connected ? '' : ' off') }, avatar(p, 'sm'), h('div', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, p.name), h('div', { class: 'prog' }, h('i', { style: { width: pct + '%' } })), p.stopped ? h('span', { class: 'done' }, '✋') : null));
+    box.appendChild(h('div', { class: 'mini' + (p.connected ? '' : ' off') }, avatar(p, 'sm'), h('div', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, p.name), h('div', { class: 'prog' }, h('i', { style: { width: pct + '%' } }))));
   }
   return box;
+}
+
+function useItem(item, cat) {
+  const inv = app.user.inv;
+  if (!inv[item] || inv[item] < 1) {
+    toast('אין לך מספיק. אפשר לקנות בחנות 🛒', 'warn');
+    return;
+  }
+  app.session.send({ type: 'useItem', item, cat });
 }
 
 function viewPlaying() {
   const st = app.state;
   const active = app.me.active;
   const el = h('div', null);
-  const head = h(
-    'div',
-    { class: 'game-head' },
-    h('div', { class: 'row' }, h('div', { class: 'letter-chip' }, st.letter), h('div', { class: 'grow' }, h('div', { style: { fontWeight: 800 } }, 'סיבוב ' + st.round + ' מתוך ' + st.totalRounds), h('div', { class: 'muted small' }, 'כתבו מילים שמתחילות ב-' + st.letter)), h('div', { class: 'timer-num js-timer' }, st.remaining === null ? '∞' : fmtTime(st.remaining))),
-    h('div', { class: 'bar' }, h('i', { class: 'js-bar' }))
+  el.appendChild(
+    h(
+      'div',
+      { class: 'game-head' },
+      h('div', { class: 'row' }, h('div', { class: 'letter-chip' }, st.letter), h('div', { class: 'grow' }, h('div', { style: { fontWeight: 800 } }, 'סיבוב ' + st.round + ' מתוך ' + st.totalRounds), h('div', { class: 'muted small' }, 'כתבו מילים שמתחילות ב-' + st.letter)), h('div', { class: 'timer-num js-timer' }, fmtTime(st.remaining || 0))),
+      h('div', { class: 'bar' }, h('i', { class: 'js-bar' }))
+    )
   );
-  el.appendChild(head);
   const banner = h('div', { id: 'stop-banner' });
   el.appendChild(banner);
   const players = h('div', { id: 'mini-box' }, miniPlayers());
   el.appendChild(players);
   app.inputs = {};
+  const powerBar = h('div', { class: 'power-bar' });
+  const hintBoxes = {};
+  const dblBtns = {};
+  const hintBtns = {};
   if (!active) {
     el.appendChild(h('div', { class: 'waiting' }, '⏳ הצטרפת באמצע סיבוב. מחכים לסיבוב הבא כדי שתוכלו לשחק!'));
   } else {
+    el.appendChild(powerBar);
     const form = h('div', { class: 'card' });
     st.cats.forEach((cat, i) => {
       const input = h('input', {
@@ -910,15 +675,21 @@ function viewPlaying() {
             e.preventDefault();
             const next = st.cats[i + 1];
             if (next && app.inputs[next]) app.inputs[next].focus();
-            else if (allValid()) doStop();
+            else flushAnswers();
           }
         }
       });
       app.inputs[cat] = input;
-      form.appendChild(h('div', { class: 'field' }, h('div', { class: 'cat' }, h('em', null, categoryEmoji(cat)), cat), h('div', { class: 'grow' }, input)));
+      const hintBtn = h('button', { class: 'pw-btn', title: 'רמז', onClick: () => useItem('hint', cat) }, '💡');
+      const dblBtn = h('button', { class: 'pw-btn', title: 'כפל נקודות לקטגוריה', onClick: () => useItem('double', cat) }, 'x2');
+      hintBtns[cat] = hintBtn;
+      dblBtns[cat] = dblBtn;
+      const hintBox = h('div', { class: 'hint-line' });
+      hintBoxes[cat] = hintBox;
+      form.appendChild(h('div', { class: 'field' }, h('div', { class: 'cat' }, h('em', null, categoryEmoji(cat)), cat), h('div', { class: 'grow' }, input, hintBox), h('div', { class: 'pw-col' }, hintBtn, dblBtn)));
     });
     el.appendChild(form);
-    el.appendChild(h('div', { class: 'sticky-actions' }, h('div', { class: 'inner' }, h('button', { class: 'btn accent big grow', id: 'stop-btn', onClick: doStop }, '✋ סיימתי!'), isHost() ? h('button', { class: 'btn big', onClick: () => app.session.send({ type: 'forceEnd' }), title: 'סיים את הסיבוב לכולם' }, '⏹') : null)));
+    el.appendChild(h('div', { class: 'muted small center', style: { margin: '6px 0 14px' } }, 'הסיבוב נגמר כשהטיימר מגיע לאפס, אפשר לשפר תשובות עד אז'));
   }
   const refreshInputs = () => {
     for (const cat of st.cats) {
@@ -928,8 +699,6 @@ function viewPlaying() {
       input.classList.remove('bad', 'good');
       if (clean(v)) input.classList.add(firstLetter(v) === st.letter ? 'good' : 'bad');
     }
-    const btn = el.querySelector('#stop-btn');
-    if (btn) btn.disabled = !allValid() || app.state.phase !== 'playing';
   };
   const update = () => {
     const s = app.state;
@@ -937,12 +706,21 @@ function viewPlaying() {
     players.appendChild(miniPlayers());
     clear(banner);
     if (s.phase === 'collecting') banner.appendChild(h('div', { class: 'stop-banner' }, '⌛ אוספים תשובות...'));
-    else if (s.stopper) {
-      const p = playerOf(s.stopper);
-      const mine = s.stopper === app.session.selfId;
-      banner.appendChild(h('div', { class: 'stop-banner' }, mine ? '✋ עצרת! לכולם נשארו ' : '✋ ' + (p ? p.name : '') + ' סיים/ה! נשארו ', h('span', { class: 'js-timer-inline' }, s.remaining === null ? '' : Math.ceil(s.remaining / 1000)), ' שניות'));
-    }
     refreshInputs();
+    if (!active) return;
+    const inv = app.user.inv;
+    clear(powerBar);
+    powerBar.appendChild(h('span', { class: 'inv-chip' }, '💡 ' + inv.hint));
+    powerBar.appendChild(h('span', { class: 'inv-chip' }, 'x2 ' + inv.double));
+    powerBar.appendChild(h('a', { class: 'muted small', href: '#', onClick: e => e.preventDefault() }, 'לחצו על 💡 או x2 ליד קטגוריה'));
+    for (const cat of st.cats) {
+      const done = app.doubleCat === cat;
+      dblBtns[cat].classList.toggle('on', done);
+      dblBtns[cat].disabled = s.phase !== 'playing' || (!!app.doubleCat && !done);
+      hintBtns[cat].disabled = s.phase !== 'playing' || !!app.hints[cat];
+      clear(hintBoxes[cat]);
+      if (app.hints[cat]) hintBoxes[cat].appendChild(h('span', null, '💡 ' + app.hints[cat]));
+    }
   };
   update();
   return {
@@ -992,6 +770,9 @@ function viewReview() {
       if (e.status === 'ok' && dups[fold(e.text)] > 1) badges.push(h('span', { class: 'badge dup' }, 'זהה ל-' + (dups[fold(e.text)] - 1)));
       if (e.status === 'badletter') badges.push(h('span', { class: 'badge bad' }, 'לא מתחיל ב-' + st.letter));
       if (e.rejected) badges.push(h('span', { class: 'badge bad' }, 'נפסל'));
+      if (e.shield) badges.push(h('span', { class: 'badge ok' }, '🛡️ מוגן'));
+      if (e.dbl) badges.push(h('span', { class: 'badge dup' }, 'x2'));
+      if (mine && active && e.status === 'ok' && !e.shield && !app.shieldCat) badges.push(h('button', { class: 'dispute', title: 'הפעלת מגן', onClick: () => useItem('shield', c.cat) }, '🛡️'));
       const canVote = active && e.status === 'ok' && !mine;
       list.appendChild(
         h(
@@ -1119,15 +900,12 @@ function viewResults() {
         const d = r.detail[pid][cat];
         const label = d.kind === 'empty' ? '—' : d.text;
         const ptsText = d.kind === 'rejected' ? 'נפסל' : d.kind === 'badletter' ? 'אות שגויה' : d.kind === 'empty' ? '0' : '+' + d.pts;
-        return h('td', { class: 'cell k-' + d.kind }, h('div', { class: 'w' }, label), h('span', { class: 'p' }, ptsText));
+        return h('td', { class: 'cell k-' + d.kind }, h('div', { class: 'w' }, label), h('span', { class: 'p' }, ptsText + (d.dbl ? ' x2' : '')));
       })
     )
   );
-  const bonusRow = Object.keys(r.bonus).length
-    ? h('tr', null, h('td', null, '✋ בונוס עצירה'), pids.map(pid => h('td', null, r.bonus[pid] ? h('span', { class: 'cell k-unique' }, h('span', { class: 'p' }, '+' + r.bonus[pid])) : '')))
-    : null;
   const totalRow = h('tr', null, h('td', null, 'סה״כ סיבוב'), pids.map(pid => h('td', { style: { fontWeight: 900, fontSize: '1.2rem' } }, r.scores[pid])));
-  el.appendChild(h('div', { class: 'card' }, h('div', { class: 'table-wrap' }, h('table', { class: 'res' }, h('thead', null, head), h('tbody', null, body, bonusRow, totalRow)))));
+  el.appendChild(h('div', { class: 'card' }, h('div', { class: 'table-wrap' }, h('table', { class: 'res' }, h('thead', null, head), h('tbody', null, body, totalRow)))));
   const best = Math.max(...pids.map(p => r.scores[p]));
   const winners = pids.filter(p => r.scores[p] === best && best > 0).map(p => playerOf(p)).filter(Boolean);
   if (winners.length) el.appendChild(h('div', { class: 'card center' }, '👑 המנצח/ת בסיבוב: ', h('b', null, winners.map(w => w.emoji + ' ' + w.name).join(' , ')), ' עם ' + best + ' נקודות'));
@@ -1157,6 +935,20 @@ function viewResults() {
   return { el, update() {} };
 }
 
+function rewardsCard() {
+  const st = app.state;
+  const r = st.rewards && st.rewards[app.session.selfId];
+  if (!r) return null;
+  const card = h('div', { class: 'card rewards' }, h('h3', null, '🎁 הפרסים שלך'));
+  card.appendChild(h('div', { class: 'rw-row' }, h('div', { class: 'rw big' }, h('b', null, '🪙 +' + r.coins), h('span', null, 'מטבעות')), h('div', { class: 'rw big' }, h('b', null, '⭐ +' + r.xp), h('span', null, r.boosted ? 'ניסיון (⚡ בוסט ×2)' : 'ניסיון'))));
+  if (r.levelUp) card.appendChild(h('div', { class: 'levelup' }, '🎉 עלית לרמה ' + r.level + '!'));
+  if (r.mult < 1) card.appendChild(h('div', { class: 'muted small' }, '🤖 משחק עם בוטים נותן ' + Math.round(r.mult * 100) + '% מהרווח הרגיל. שחקו עם חברים כדי לקבל יותר'));
+  if (r.capped) card.appendChild(h('div', { class: 'muted small' }, 'הגעת לתקרת המטבעות היומית ממשחקים'));
+  for (const a of r.ach || []) card.appendChild(h('div', { class: 'ach-got' }, a.emoji + ' הישג חדש: ' + a.name + ' (+' + a.reward + ' 🪙)'));
+  for (const q of r.quests || []) card.appendChild(h('div', { class: 'ach-got' }, '📋 משימה הושלמה: ' + q + ' (אספו בלשונית משימות)'));
+  return card;
+}
+
 function viewFinal() {
   const st = app.state;
   const me = app.session.selfId;
@@ -1165,16 +957,18 @@ function viewFinal() {
   const order = [top[1], top[0], top[2]].filter(Boolean);
   const el = h('div', null, topbar('סיום המשחק', true));
   const winnersText = ranked.filter(x => x.rank === 1).map(x => x.p.name).join(' ו');
-  el.appendChild(h('div', { class: 'card center' }, h('div', { style: { fontSize: '3rem' } }, '🏆'), h('h2', null, 'המנצח/ת: ' + winnersText), h('div', { class: 'muted' }, ranked.length > 1 ? 'כל הכבוד לכולם, היה משחק מעולה!' : 'משחק יחיד, עכשיו תנסו עם חברים!')));
+  el.appendChild(h('div', { class: 'card center' }, h('div', { style: { fontSize: '3rem' } }, '🏆'), h('h2', null, 'המנצח/ת: ' + winnersText), h('div', { class: 'muted' }, 'כל הכבוד לכולם, היה משחק מעולה!')));
+  const rc = rewardsCard();
+  if (rc) el.appendChild(rc);
   const pod = h('div', { class: 'podium' });
   for (const x of order) {
     const cls = 'p' + x.rank;
-    pod.appendChild(h('div', { class: 'spot ' + cls }, x.rank === 1 ? h('div', { class: 'crown' }, '👑') : null, avatar(x.p), h('div', { style: { fontWeight: 800 } }, x.p.name), h('div', { class: 'block' }, x.p.score)));
+    pod.appendChild(h('div', { class: 'spot ' + cls }, x.rank === 1 ? h('div', { class: 'crown' }, '👑') : null, avatar(x.p), h('div', { style: { fontWeight: 800 } }, nameEl(x.p)), h('div', { class: 'block' }, x.p.score)));
   }
   el.appendChild(h('div', { class: 'card' }, pod));
   const rest = ranked.filter(x => x.rank > 3);
   const board = h('div', { class: 'board' });
-  for (const { p, rank } of rest) board.appendChild(h('div', { class: 'item' + (p.id === me ? ' me' : '') }, h('div', { class: 'rank' }, rank), avatar(p, 'sm'), h('div', { class: 'grow', style: { fontWeight: 700 } }, p.name), h('div', { class: 'score' }, p.score)));
+  for (const { p, rank } of rest) board.appendChild(h('div', { class: 'item' + (p.id === me ? ' me' : '') }, h('div', { class: 'rank' }, rank), avatar(p, 'sm'), h('div', { class: 'grow', style: { fontWeight: 700 } }, nameEl(p)), h('div', { class: 'score' }, p.score)));
   if (rest.length) el.appendChild(h('div', { class: 'card' }, h('h3', null, 'שאר השחקנים'), board));
   const aw = st.awards || {};
   const awards = [];
@@ -1185,22 +979,25 @@ function viewFinal() {
     awards.push(h('div', { class: 'award' }, h('div', { class: 'ic' }, icon), h('div', { class: 't' }, title), h('div', null, p.emoji + ' ' + p.name), h('div', { class: 'muted small' }, a.value + ' ' + suffix)));
   };
   add('🦄', 'הכי יצירתי', aw.creative, 'תשובות ייחודיות');
-  add('⚡', 'הכי מהיר', aw.fast, 'עצירות');
   add('🎯', 'הכי מדויק', aw.accurate, 'תשובות תקינות');
   add('💥', 'הסיבוב הכי חזק', aw.bestRound, 'נקודות בסיבוב אחד');
   if (awards.length) el.appendChild(h('div', { class: 'card' }, h('h3', null, '🎖️ פרסים'), h('div', { class: 'awards' }, awards)));
-  el.appendChild(
-    h(
-      'div',
-      { class: 'sticky-actions' },
-      h(
-        'div',
-        { class: 'inner' },
-        isHost() ? h('button', { class: 'btn primary big grow', onClick: () => app.session.send({ type: 'again' }) }, '🔁 משחק חוזר באותו חדר') : h('div', { class: 'waiting grow', style: { margin: 0 } }, '⏳ ממתינים למארח להתחיל משחק חדש...'),
-        h('button', { class: 'btn big', onClick: () => leaveRoom('') }, '🚪')
-      )
-    )
-  );
+  let main;
+  if (st.isPublic) {
+    main = h(
+      'button',
+      {
+        class: 'btn primary big grow',
+        onClick: () => {
+          resetRoom();
+          app.conn.send({ type: 'quickPlay' });
+        }
+      },
+      '🌍 חיפוש משחק חדש'
+    );
+  } else if (isHost()) main = h('button', { class: 'btn primary big grow', onClick: () => app.session.send({ type: 'again' }) }, '🔁 משחק חוזר באותו חדר');
+  else main = h('div', { class: 'waiting grow', style: { margin: 0 } }, '⏳ ממתינים למארח להתחיל משחק חדש...');
+  el.appendChild(h('div', { class: 'sticky-actions' }, h('div', { class: 'inner' }, main, h('button', { class: 'btn big', title: 'חזרה לתפריט', onClick: () => leaveRoom('') }, '🏠'))));
   return { el, update() {} };
 }
 
@@ -1275,6 +1072,12 @@ function renderChat() {
 
 function tickUI() {
   const st = app.state;
+  if (st) {
+    const left = app.autoLocal ? Math.max(0, Math.ceil((app.autoLocal - Date.now()) / 1000)) : null;
+    document.querySelectorAll('.js-auto-box').forEach(el => {
+      el.textContent = left === null ? '🔎 מחפשים שחקנים...' : '🎮 המשחק מתחיל בעוד ' + left + ' שניות';
+    });
+  }
   if (!st || app.endLocal === null) return;
   const rem = Math.max(0, app.endLocal - Date.now());
   const sec = Math.ceil(rem / 1000);
@@ -1300,32 +1103,203 @@ function tickUI() {
   }
 }
 
+function route(fresh) {
+  const st = app.state;
+  if (!st) return;
+  if (!fresh && app.view && app.view.update) {
+    app.view.update();
+    return;
+  }
+  const y = window.scrollY;
+  clear(root);
+  let view;
+  if (st.phase === 'lobby') view = viewLobby();
+  else if (st.phase === 'countdown') view = viewCountdown();
+  else if (st.phase === 'playing' || st.phase === 'collecting') view = viewPlaying();
+  else if (st.phase === 'review') view = viewReview();
+  else if (st.phase === 'results') view = viewResults();
+  else view = viewFinal();
+  app.view = view;
+  root.appendChild(view.el);
+  if (view.after) view.after();
+  const same = app.lastRouteKey === app.viewKey;
+  app.lastRouteKey = app.viewKey;
+  window.scrollTo(0, same ? y : 0);
+}
+
+function setAnnounce() {
+  const el = document.getElementById('announce');
+  const t = app.config.announcement || '';
+  el.textContent = t ? '📣 ' + t : '';
+  el.hidden = !t;
+}
+
+function showUpdating(reason) {
+  const ov = document.getElementById('update-overlay');
+  ov.hidden = false;
+  app.updating = reason;
+  if (updatePoll) return;
+  updatePoll = setInterval(async () => {
+    if (app.updating === 'restart' && app.conn.ws && app.conn.ws.readyState === 1) return;
+    try {
+      const res = await fetch('/api/config', { cache: 'no-store' });
+      if (!res.ok) return;
+      const cfg = await res.json();
+      if (cfg.maintenance && !(app.user && app.user.isOwner)) return;
+      location.reload();
+    } catch (e) {
+      return;
+    }
+  }, 2000);
+}
+
+function hideUpdating() {
+  if (app.updating === 'restart') return;
+  document.getElementById('update-overlay').hidden = true;
+  app.updating = false;
+  if (updatePoll) {
+    clearInterval(updatePoll);
+    updatePoll = null;
+  }
+}
+
+function applyConfig(cfg) {
+  app.config = cfg;
+  if (!app.loadedVersion) app.loadedVersion = cfg.version;
+  else if (cfg.version !== app.loadedVersion) {
+    showUpdating('version');
+    setTimeout(() => location.reload(), 1600);
+    return;
+  }
+  setAnnounce();
+  if (cfg.maintenance && !(app.user && app.user.isOwner)) showUpdating('maintenance');
+  else if (app.updating === 'maintenance') {
+    hideUpdating();
+    if (!app.user) location.reload();
+  }
+}
+
+function onMe(me) {
+  app.user = me;
+  applySkin();
+  if (app.session && app.state) {
+    if (app.view && app.view.update) app.view.update();
+  } else refreshHub();
+}
+
+function setupConn() {
+  const conn = new Conn();
+  app.conn = conn;
+  handleHubMessages(conn);
+  conn.on('config', m => applyConfig(m.config));
+  conn.on('hello', m => {
+    app.user = m.me;
+    app.shop = m.shop;
+    app.freeAvatars = m.freeAvatars;
+    applySkin();
+    applyConfig(m.config);
+    document.getElementById('conn-banner').hidden = true;
+    app.rejoined = false;
+    if (app.session) {
+      setTimeout(() => {
+        if (app.session && !app.rejoined) leaveRoom('החדר נסגר בזמן שלא היית מחובר', true);
+      }, 3000);
+      return;
+    }
+    const code = (new URLSearchParams(location.search).get('room') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+    if (code.length === 4 && !app.autoJoined) {
+      app.autoJoined = true;
+      conn.send({ type: 'joinRoom', code });
+      history.replaceState(null, '', location.pathname);
+    }
+    if (app.screen !== 'hub') renderHub();
+  });
+  conn.on('me', m => onMe(m.me));
+  conn.on('joined', m => {
+    app.rejoined = true;
+    if (!app.session || app.session.code !== m.code) {
+      resetRoom();
+      app.session = makeSession(m.code);
+      requestWake();
+    }
+    document.getElementById('conn-banner').hidden = true;
+    flushAnswers();
+  });
+  conn.on('room', msg => {
+    if (!app.session || app.session.code !== msg.code) {
+      if (msg.m.type !== 'state' || !app.user) return;
+      resetRoom();
+      app.session = makeSession(msg.code);
+      requestWake();
+    }
+    handleMsg(msg.m);
+  });
+  conn.on('roomClosed', () => leaveRoom('החדר נסגר על ידי מנהל האתר', true));
+  conn.on('err', m => toast(m.text, 'warn'));
+  conn.on('close', () => {
+    if (app.updating) return;
+    if (app.session) document.getElementById('conn-banner').hidden = false;
+  });
+  conn.on('authFail', () => {
+    auth.clear();
+    resetRoom();
+    renderAuth('צריך להתחבר מחדש');
+  });
+  conn.on('banned', () => {
+    auth.clear();
+    resetRoom();
+    clear(root);
+    root.appendChild(h('div', { class: 'big-center' }, h('div', { style: { fontSize: '3rem' } }, '🚫'), h('h2', null, 'החשבון נחסם'), h('p', { class: 'muted' }, 'אם זו טעות, פנו למנהל האתר.')));
+  });
+  conn.on('replaced', () => {
+    resetRoom();
+    clear(root);
+    root.appendChild(h('div', { class: 'big-center' }, h('h2', null, 'החשבון נפתח במקום אחר'), h('p', { class: 'muted' }, 'אפשר להיות מחובר רק מחלון אחד בכל פעם.'), h('button', { class: 'btn primary big', onClick: () => location.reload() }, 'להתחבר כאן')));
+  });
+  conn.on('updating', () => showUpdating('restart'));
+}
+
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
     if (app.session) requestWake();
+    if (app.conn && !app.conn.stopped && !app.conn.ws) {
+      app.conn.retry = 0;
+      app.conn.open();
+    }
     if (app.state && app.state.phase === 'playing') flushAnswers();
   } else if (app.state && app.state.phase === 'playing') flushAnswers();
 });
 
-window.addEventListener('beforeunload', () => {
-  if (app.session && app.session.isHost && app.session.game) {
-    store.set('eretz-host', { code: app.session.code, token: app.session.selfId, ts: Date.now(), data: app.session.game.serialize() });
+async function loadConfig() {
+  for (let i = 0; ; i++) {
+    try {
+      const res = await fetch('/api/config', { cache: 'no-store' });
+      if (res.ok) return await res.json();
+    } catch (e) {
+      if (i === 1) renderLoading('השרת מתעורר, זה יכול לקחת כדקה...');
+    }
+    await new Promise(r => setTimeout(r, 2500));
   }
+}
+
+document.getElementById('owner-link').addEventListener('click', e => {
+  e.preventDefault();
+  document.getElementById('update-overlay').hidden = true;
+  if (!auth.get()) renderAuth();
 });
 
 setInterval(tickUI, 100);
 applyTheme();
 
 (async function boot() {
-  const clientSaved = store.sget('eretz-client', null);
-  const params = new URLSearchParams(location.search);
-  const urlCode = normalizeCode(params.get('room') || '');
-  if (clientSaved && clientSaved.code && app.profile.name && (!urlCode || urlCode === clientSaved.code)) {
-    await joinRoom(clientSaved.code, true);
-    return;
-  }
-  renderHome();
-  if (urlCode && app.profile.name) toast('הקוד ' + urlCode + ' מוכן, לחצו הצטרפות');
+  renderLoading('טוענים...');
+  setupConn();
+  const cfg = await loadConfig();
+  applyConfig(cfg);
+  if (auth.get()) {
+    renderLoading('מתחברים...');
+    app.conn.start();
+  } else renderAuth();
 })();
 
 window.__eretz = app;
