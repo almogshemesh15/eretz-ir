@@ -1053,14 +1053,7 @@ wss.on('connection', (ws, req) => {
       const code = roomOf.get(user.uid);
       const room = code && rooms.get(code);
       if (room) {
-        if (room.host.phase === 'lobby' || room.host.phase === 'final') {
-          room.members.delete(user.uid);
-          roomOf.delete(user.uid);
-          room.host.removePlayer(user.uid);
-          if (!room.host.humanIds().length) destroyRoom(room);
-        } else {
-          room.host.setConnected(user.uid, false);
-        }
+        room.host.setConnected(user.uid, false);
       }
     }
   });

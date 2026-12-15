@@ -16,17 +16,26 @@ export function defaultSettings() {
     reviewTime: 45,
     categories: CATEGORIES.filter(c => c.def).map(c => c.id),
     customCategories: [],
-    hardLetters: true
+    hardLetters: true,
+    maxPlayers: MAX_PLAYERS,
+    letterReroll: true
   };
 }
 
-export function sanitizeSettings(input, current) {
+export const PLAYER_CHOICES = [2, 3, 4, 5, 6, 8, 10, 12];
+
+export function sanitizeSettings(input, current, minPlayers) {
   const s = Object.assign({}, current);
   const num = (v, allowed, fallback) => (allowed.includes(Number(v)) ? Number(v) : fallback);
   s.rounds = num(input.rounds, [1, 2, 3, 4, 5, 6, 8, 10], s.rounds);
   s.roundTime = num(input.roundTime, [60, 90, 120, 180, 240, 300], s.roundTime);
   s.reviewTime = num(input.reviewTime, [20, 30, 45, 60, 90], s.reviewTime);
-  s.hardLetters = !!input.hardLetters;
+  s.hardLetters = input.hardLetters === undefined ? current.hardLetters !== false : !!input.hardLetters;
+  s.letterReroll = input.letterReroll === undefined ? current.letterReroll !== false : !!input.letterReroll;
+  const wantMax = Number(input.maxPlayers === undefined ? current.maxPlayers : input.maxPlayers);
+  const floor = Math.max(2, Number(minPlayers) || 0);
+  const okMax = PLAYER_CHOICES.filter(x => x >= floor);
+  s.maxPlayers = PLAYER_CHOICES.includes(wantMax) && wantMax >= floor ? wantMax : okMax.length ? okMax[0] : MAX_PLAYERS;
   const custom = [];
   for (const raw of Array.isArray(input.customCategories) ? input.customCategories : []) {
     const name = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 24);
@@ -85,6 +94,10 @@ export class Host {
     this.round = 0;
     this.letter = '';
     this.usedLetters = [];
+    this.creatorId = null;
+    this.letterVotes = [];
+    this.rerolled = false;
+    this.playStart = 0;
     this.cats = [];
     this.answers = {};
     this.used = {};
@@ -146,10 +159,12 @@ export class Host {
       existing.connected = true;
       existing.lastSeen = this.now();
       this.updateProfile(id, profile, true);
+      this.restoreCreator(id);
       this.broadcast();
       return { ok: true, rejoined: true };
     }
-    if (this.order.length >= MAX_PLAYERS) return { ok: false, code: 'full' };
+    const cap = Math.min(MAX_PLAYERS, this.isPublic ? MAX_PLAYERS : Number(this.settings.maxPlayers) || MAX_PLAYERS);
+    if (this.order.length >= cap) return { ok: false, code: 'full' };
     const bot = !!(opts && opts.bot);
     this.players[id] = {
       id,
@@ -169,9 +184,18 @@ export class Host {
     };
     this.order.push(id);
     if (!bot && !this.hostId) this.hostId = id;
+    if (!bot && !this.creatorId) this.creatorId = id;
+    if (!bot) this.restoreCreator(id);
     if (!bot) this.send(null, { type: 'toast', text: this.players[id].emoji + ' ' + this.players[id].name + ' הצטרף/ה' });
     this.broadcast();
     return { ok: true };
+  }
+
+  restoreCreator(id) {
+    if (this.isPublic || id !== this.creatorId || this.hostId === id) return;
+    if (this.phase !== 'lobby' && this.phase !== 'final') return;
+    this.hostId = id;
+    this.send(null, { type: 'toast', text: '👑 ' + this.players[id].name + ' חזר להיות המארח' });
   }
 
   updateProfile(id, profile, silent) {
@@ -228,12 +252,12 @@ export class Host {
     return false;
   }
 
-  scheduleBroadcast() {
+  scheduleBroadcast(ms) {
     if (this.pending) return;
     this.pending = setTimeout(() => {
       this.pending = null;
       this.broadcast();
-    }, 150);
+    }, ms || 150);
   }
 
   broadcast() {
@@ -322,6 +346,9 @@ export class Host {
       letter: this.letter,
       cats: this.cats,
       players: this.publicPlayers(),
+      maxPlayers: this.isPublic ? MAX_PLAYERS : this.settings.maxPlayers,
+      rerollVotes: this.letterVotes,
+      rerollOpen: this.rerollOpen(),
       remaining: this.endsAt ? Math.max(0, this.endsAt - t) : null,
       phaseTotal: this.phaseTotal,
       autoStart: this.autoStartAt ? Math.max(0, this.autoStartAt - t) : null,
@@ -351,12 +378,17 @@ export class Host {
     switch (msg.type) {
       case 'settings':
         if (isHost && this.phase === 'lobby' && !this.locked) {
-          this.settings = sanitizeSettings(msg.settings || {}, this.settings);
+          this.settings = sanitizeSettings(msg.settings || {}, this.settings, this.order.length);
+          this.broadcast();
+        } else if (this.phase === 'lobby') {
           this.broadcast();
         }
         break;
+      case 'rerollLetter':
+        this.onReroll(pid, msg);
+        break;
       case 'addBot':
-        if (isHost && this.phase === 'lobby' && !this.isPublic && this.order.length < MAX_PLAYERS) this.addBot(msg.level);
+        if (isHost && this.phase === 'lobby' && !this.isPublic && this.order.length < this.settings.maxPlayers) this.addBot(msg.level);
         break;
       case 'removeBot':
         if (isHost && this.phase === 'lobby' && this.players[msg.target] && this.players[msg.target].bot) this.removePlayer(msg.target);
@@ -454,7 +486,7 @@ export class Host {
             if (this.phase !== 'playing' && this.phase !== 'collecting') return;
             if (!this.answers[id]) this.answers[id] = {};
             this.answers[id][cat] = word;
-            this.scheduleBroadcast();
+            this.scheduleBroadcast(800);
           }, delay)
         );
       }
@@ -489,9 +521,58 @@ export class Host {
     return letter;
   }
 
+  rerollOpen() {
+    if (this.isPublic ? false : this.settings.letterReroll === false) return false;
+    if (this.rerolled) return false;
+    if (this.phase === 'countdown') return true;
+    return this.phase === 'playing' && this.now() - this.playStart <= 30000;
+  }
+
+  voters() {
+    return this.order.filter(id => !this.players[id].bot && this.players[id].active && this.players[id].connected);
+  }
+
+  onReroll(pid, msg) {
+    if (!this.rerollOpen()) return;
+    const p = this.players[pid];
+    if (!p || p.bot || !p.active) return;
+    const on = msg.on !== false;
+    const has = this.letterVotes.includes(pid);
+    if (on && !has) this.letterVotes.push(pid);
+    else if (!on && has) this.letterVotes = this.letterVotes.filter(x => x !== pid);
+    else return;
+    const voters = this.voters();
+    const count = this.letterVotes.filter(x => voters.includes(x)).length;
+    if (voters.length && count * 2 > voters.length) this.rerollLetter();
+    else this.broadcast();
+  }
+
+  rerollLetter() {
+    const old = this.letter;
+    let next = this.pickLetter();
+    let guard = 0;
+    while (next === old && guard < 20) {
+      next = this.pickLetter();
+      guard += 1;
+    }
+    this.letter = next;
+    this.rerolled = true;
+    this.letterVotes = [];
+    this.answers = {};
+    this.used = {};
+    this.clearBotTimers();
+    this.phase = 'countdown';
+    this.phaseTotal = 5000;
+    this.endsAt = this.now() + 5000;
+    this.send(null, { type: 'toast', text: '🎲 הרוב בחר להגריל אות מחדש' });
+    this.broadcast();
+  }
+
   startRound() {
     this.round += 1;
     this.letter = this.pickLetter();
+    this.letterVotes = [];
+    this.rerolled = false;
     this.cats = this.settings.categories.slice();
     this.answers = {};
     this.used = {};
@@ -513,7 +594,7 @@ export class Host {
     const old = this.answers[pid];
     if (old && this.cats.every(c => !clean(mine[c])) && this.cats.some(c => clean(old[c]))) return;
     this.answers[pid] = mine;
-    if (this.phase === 'playing') this.scheduleBroadcast();
+    if (this.phase === 'playing') this.scheduleBroadcast(1200);
   }
 
   onUseItem(pid, msg) {
@@ -822,6 +903,7 @@ export class Host {
     const t = this.now();
     if (this.phase === 'countdown' && t >= this.endsAt) {
       this.phase = 'playing';
+      this.playStart = t;
       this.phaseTotal = this.settings.roundTime * 1000;
       this.endsAt = t + this.phaseTotal;
       this.scheduleBots();
@@ -832,6 +914,12 @@ export class Host {
       this.buildReview();
     } else if (this.phase === 'review' && t >= this.endsAt) {
       this.finishReview();
+    }
+    if (this.phase === 'lobby' || this.phase === 'final') {
+      for (const id of this.humanIds()) {
+        const q = this.players[id];
+        if (!q.connected && t - q.lastSeen > 20000) this.removePlayer(id);
+      }
     }
     const host = this.players[this.hostId];
     if (!host || (!host.connected && t - host.lastSeen > 15000)) {

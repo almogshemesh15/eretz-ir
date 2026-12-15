@@ -205,7 +205,10 @@ function shareLink() {
 }
 
 function sendSettings(patch) {
-  app.session.send({ type: 'settings', settings: Object.assign({}, app.state.settings, patch) });
+  const merged = Object.assign({}, app.state.settings, patch);
+  app.state.settings = merged;
+  app.session.send({ type: 'settings', settings: merged });
+  if (app.view && app.view.update) app.view.update();
 }
 
 function chipGroup(options, current, editable, fmt, onPick) {
@@ -246,11 +249,36 @@ function toggleRow(label, desc, value, editable, onChange) {
   );
 }
 
+function rerollBox() {
+  const st = app.state;
+  const box = h('div', { id: 'reroll-box' });
+  const me = app.session.selfId;
+  if (!st.rerollOpen || !app.me || !app.me.active) return box;
+  const voters = st.players.filter(p => !p.bot && p.active && p.connected).length;
+  const votes = st.rerollVotes.length;
+  const need = Math.floor(voters / 2) + 1;
+  const iVoted = st.rerollVotes.includes(me);
+  box.appendChild(
+    h(
+      'button',
+      {
+        class: 'btn reroll' + (iVoted ? ' on' : ''),
+        onClick: () => {
+          sfx.click();
+          app.session.send({ type: 'rerollLetter', on: !iVoted });
+        }
+      },
+      '🎲 ' + (iVoted ? 'ביטול הצבעה' : 'להגריל אות מחדש') + ' (' + votes + '/' + need + ')'
+    )
+  );
+  return box;
+}
+
 function viewCountdown() {
   const st = app.state;
   const letterEl = h('div', { class: 'letter-big spin' }, '?');
   const num = h('div', { class: 'count-num js-count' }, '');
-  const el = h('div', { class: 'big-center' }, h('div', { class: 'pill' }, 'סיבוב ' + st.round + ' מתוך ' + st.totalRounds), h('h2', null, 'האות היא...'), letterEl, num, h('div', { class: 'muted' }, st.cats.map(c => categoryEmoji(c) + ' ' + c).join('  ·  ')));
+  const el = h('div', { class: 'big-center' }, h('div', { class: 'pill' }, 'סיבוב ' + st.round + ' מתוך ' + st.totalRounds), h('h2', null, 'האות היא...'), letterEl, num, h('div', { class: 'muted' }, st.cats.map(c => categoryEmoji(c) + ' ' + c).join('  ·  ')), h('div', { id: 'reroll-slot' }, rerollBox()));
   const letters = 'אבגדהוזחטיכלמנסעפצקרשת';
   let n = 0;
   const spin = setInterval(() => {
@@ -269,7 +297,18 @@ function viewCountdown() {
       if (n % 2 === 0) sfx.tickLow();
     }
   }, 120);
-  return { el, update() {} };
+  let lastSig = JSON.stringify([st.rerollOpen, st.rerollVotes]);
+  return {
+    el,
+    update() {
+      const sig = JSON.stringify([app.state.rerollOpen, app.state.rerollVotes, app.state.players.length]);
+      if (sig === lastSig) return;
+      lastSig = sig;
+      const slot = el.querySelector('#reroll-slot');
+      clear(slot);
+      slot.appendChild(rerollBox());
+    }
+  };
 }
 
 function sendAnswers() {
@@ -360,7 +399,7 @@ function onState(state) {
     leaveRoom('את/ה לא בחדר יותר', true);
     return;
   }
-  const key = state.phase + ':' + (state.phase === 'lobby' ? 0 : state.round);
+  const key = state.phase + ':' + (state.phase === 'lobby' ? 0 : state.round) + (state.phase === 'countdown' || state.phase === 'playing' || state.phase === 'collecting' ? ':' + state.letter : '');
   if (key !== app.viewKey) {
     onPhaseChange(prev, state);
     app.viewKey = key;
@@ -492,6 +531,8 @@ function settingsCard(editable) {
     catSetting.appendChild(h('div', { class: 'row', style: { marginTop: '10px' } }, h('div', { class: 'grow' }, inp), h('button', { class: 'btn', onClick: add }, 'הוספה')));
   }
   card.appendChild(catSetting);
+  card.appendChild(h('div', { class: 'setting' }, h('label', { class: 'lbl' }, 'מספר משתתפים מקסימלי'), chipGroup([2, 3, 4, 5, 6, 8, 10, 12].filter(x => x >= Math.max(2, app.state.players.length) || x === s.maxPlayers), s.maxPlayers, editable, x => x, v => sendSettings({ maxPlayers: v }))));
+  card.appendChild(toggleRow('הצבעה להגרלת אות מחדש', 'אם רוב השחקנים מבקשים, האות מוגרלת שוב (פעם אחת בסיבוב)', s.letterReroll !== false, editable, v => sendSettings({ letterReroll: v })));
   card.appendChild(toggleRow('אותיות קשות', 'כולל ו׳, ז׳, ט׳, ע׳, צ׳, ג׳ בהגרלה', s.hardLetters, editable, v => sendSettings({ hardLetters: v })));
   card.appendChild(h('div', { class: 'setting', style: { marginTop: '14px' } }, h('label', { class: 'lbl' }, 'זמן לבדיקת תשובות'), chipGroup([20, 30, 45, 60, 90], s.reviewTime, editable, x => x + ' שנ׳', v => sendSettings({ reviewTime: v }))));
   return card;
@@ -500,7 +541,7 @@ function settingsCard(editable) {
 function botsCard() {
   const st = app.state;
   if (!isHost() || st.isPublic) return null;
-  const full = st.players.length >= MAX_PLAYERS;
+  const full = st.players.length >= (st.maxPlayers || MAX_PLAYERS);
   const add = level => {
     sfx.click();
     app.session.send({ type: 'addBot', level });
@@ -529,7 +570,7 @@ function playersCard(withKick) {
       )
     );
   }
-  return h('div', { class: 'card' }, h('h3', null, '👥 שחקנים (' + st.players.length + '/' + MAX_PLAYERS + ')', h('button', { class: 'btn tiny', style: { marginInlineStart: 'auto' }, onClick: editName }, '✏️ שם')), box);
+  return h('div', { class: 'card' }, h('h3', null, '👥 שחקנים (' + st.players.length + '/' + (st.maxPlayers || MAX_PLAYERS) + ')', h('button', { class: 'btn tiny', style: { marginInlineStart: 'auto' }, onClick: editName }, '✏️ שם')), box);
 }
 
 function viewLobby() {
@@ -581,31 +622,47 @@ function viewLobby() {
     }
   };
   fill();
+  const sigs = {};
+  const setSig = (key, val) => {
+    const v = JSON.stringify(val);
+    if (sigs[key] === v) return false;
+    sigs[key] = v;
+    return true;
+  };
+  setSig('pl', [app.state.players, app.state.hostId, app.state.maxPlayers]);
+  setSig('bt', [isHost(), app.state.isPublic, app.state.players.length >= (app.state.maxPlayers || MAX_PLAYERS)]);
+  setSig('se', [app.state.settings, app.state.locked, isHost(), app.state.players.length]);
+  setSig('ac', [app.state.players.length, isHost(), app.state.isPublic]);
   return {
     el,
     update() {
-      const sc = window.scrollY;
-      const pl = el.querySelector('#lobby-players');
-      clear(pl);
-      pl.appendChild(playersCard(isHost()));
-      const bx = el.querySelector('#lobby-bots');
-      clear(bx);
-      const b = botsCard();
-      if (b) bx.appendChild(b);
-      const se = el.querySelector('#lobby-settings');
-      const focused = document.activeElement && se.contains(document.activeElement) && document.activeElement.tagName === 'INPUT';
-      const val = focused ? document.activeElement.value : '';
-      clear(se);
-      se.appendChild(settingsCard(isHost()));
-      if (focused) {
-        const ni = se.querySelector('input[type=text]');
-        if (ni) {
-          ni.value = val;
-          ni.focus();
+      const st2 = app.state;
+      if (setSig('pl', [st2.players, st2.hostId, st2.maxPlayers])) {
+        const pl = el.querySelector('#lobby-players');
+        clear(pl);
+        pl.appendChild(playersCard(isHost()));
+      }
+      if (setSig('bt', [isHost(), st2.isPublic, st2.players.length >= (st2.maxPlayers || MAX_PLAYERS)])) {
+        const bx = el.querySelector('#lobby-bots');
+        clear(bx);
+        const b = botsCard();
+        if (b) bx.appendChild(b);
+      }
+      if (setSig('se', [st2.settings, st2.locked, isHost(), st2.players.length])) {
+        const se = el.querySelector('#lobby-settings');
+        const focused = document.activeElement && se.contains(document.activeElement) && document.activeElement.tagName === 'INPUT';
+        const val = focused ? document.activeElement.value : '';
+        clear(se);
+        se.appendChild(settingsCard(isHost()));
+        if (focused) {
+          const ni = se.querySelector('input[type=text]');
+          if (ni) {
+            ni.value = val;
+            ni.focus();
+          }
         }
       }
-      fill();
-      window.scrollTo(0, sc);
+      if (setSig('ac', [st2.players.length, isHost(), st2.isPublic])) fill();
     }
   };
 }
@@ -641,8 +698,11 @@ function viewPlaying() {
       h('div', { class: 'bar' }, h('i', { class: 'js-bar' }))
     )
   );
+  el.appendChild(h('div', { class: 'float-timer', id: 'float-timer' }, h('div', { class: 'ft-letter' }, st.letter), h('div', { class: 'timer-num js-timer' }, fmtTime(st.remaining || 0)), h('div', { class: 'bar' }, h('i', { class: 'js-bar' }))));
   const banner = h('div', { id: 'stop-banner' });
   el.appendChild(banner);
+  const rerollSlot = h('div', { id: 'reroll-slot' }, rerollBox());
+  el.appendChild(rerollSlot);
   const players = h('div', { id: 'mini-box' }, miniPlayers());
   el.appendChild(players);
   app.inputs = {};
@@ -704,19 +764,38 @@ function viewPlaying() {
       if (clean(v)) input.classList.add(firstLetter(v) === st.letter ? 'good' : 'bad');
     }
   };
+  const sigs = {};
+  const changed = (key, val) => {
+    const v = JSON.stringify(val);
+    if (sigs[key] === v) return false;
+    sigs[key] = v;
+    return true;
+  };
   const update = () => {
     const s = app.state;
-    clear(players);
-    players.appendChild(miniPlayers());
-    clear(banner);
-    if (s.phase === 'collecting') banner.appendChild(h('div', { class: 'stop-banner' }, '⌛ אוספים תשובות...'));
+    if (changed('mini', s.players.map(p => [p.id, p.connected, p.filled, p.name, p.emoji, p.active]))) {
+      clear(players);
+      players.appendChild(miniPlayers());
+    }
+    if (changed('banner', s.phase)) {
+      clear(banner);
+      if (s.phase === 'collecting') banner.appendChild(h('div', { class: 'stop-banner' }, '⌛ אוספים תשובות...'));
+    }
+    if (changed('reroll', [s.rerollOpen, s.rerollVotes, s.players.length])) {
+      clear(rerollSlot);
+      rerollSlot.appendChild(rerollBox());
+    }
     refreshInputs();
     if (!active) return;
     const inv = app.user.inv;
+    if (!changed('power', [inv.hint, inv.double])) return updateCats(s);
     clear(powerBar);
     powerBar.appendChild(h('span', { class: 'inv-chip' }, '💡 ' + inv.hint));
     powerBar.appendChild(h('span', { class: 'inv-chip' }, 'x2 ' + inv.double));
     powerBar.appendChild(h('a', { class: 'muted small', href: '#', onClick: e => e.preventDefault() }, 'לחצו על 💡 או x2 ליד קטגוריה'));
+    updateCats(s);
+  };
+  const updateCats = s => {
     for (const cat of st.cats) {
       const done = app.doubleCat === cat;
       dblBtns[cat].classList.toggle('on', done);
@@ -1098,8 +1177,12 @@ function tickUI() {
     const s = Math.ceil(rem / 1000);
     t.textContent = s <= 3 && s > 0 ? s : '';
   });
-  const bar = document.querySelector('.js-bar');
-  if (bar && st.phaseTotal > 0) bar.style.transform = 'scaleX(' + Math.min(1, rem / st.phaseTotal) + ')';
+  if (st.phaseTotal > 0) {
+    const scale = 'scaleX(' + Math.min(1, rem / st.phaseTotal) + ')';
+    document.querySelectorAll('.js-bar').forEach(b => {
+      b.style.transform = scale;
+    });
+  }
   if (sec !== app.lastSec) {
     app.lastSec = sec;
     if (st.phase === 'playing' && sec <= 5 && sec > 0) sfx.tick();
@@ -1299,6 +1382,32 @@ document.getElementById('owner-link').addEventListener('click', e => {
 });
 
 setInterval(tickUI, 100);
+
+function placeFloatTimer() {
+  const ft = document.getElementById('float-timer');
+  const vv = window.visualViewport;
+  if (!ft || !vv) return;
+  ft.style.transform = 'translateY(' + Math.round(vv.offsetTop) + 'px)';
+}
+
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('scroll', placeFloatTimer);
+  window.visualViewport.addEventListener('resize', placeFloatTimer);
+}
+
+document.addEventListener('focusin', e => {
+  if (e.target && e.target.tagName === 'INPUT' && e.target.closest('.field')) {
+    document.body.classList.add('typing');
+    placeFloatTimer();
+  }
+});
+
+document.addEventListener('focusout', () => {
+  setTimeout(() => {
+    const a = document.activeElement;
+    if (!(a && a.tagName === 'INPUT' && a.closest('.field'))) document.body.classList.remove('typing');
+  }, 120);
+});
 applyTheme();
 
 (async function boot() {

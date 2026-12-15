@@ -3039,3 +3039,66 @@ textarea:focus {
     opacity: 1;
   }
 }
+
+
+.float-timer {
+  display: none;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 6px 14px 4px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  will-change: transform;
+}
+
+.float-timer .ft-letter {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-size: 1.4rem;
+  font-weight: 900;
+  color: #fff;
+  background: linear-gradient(145deg, var(--primary), var(--accent));
+  flex: none;
+}
+
+.float-timer .timer-num {
+  font-size: 1.5rem;
+  flex: 1;
+}
+
+.float-timer .bar {
+  flex-basis: 100%;
+  margin: 0 0 2px;
+  height: 5px;
+}
+
+@media (max-width: 899px) {
+  body.typing .float-timer {
+    display: flex;
+  }
+}
+
+.btn.reroll {
+  width: 100%;
+  margin: 0 0 10px;
+}
+
+.btn.reroll.on {
+  background: var(--primary);
+  color: #fff;
+}
+
+.big-center #reroll-slot .btn.reroll {
+  width: auto;
+  margin-top: 14px;
+}
