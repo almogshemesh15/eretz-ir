@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#6c5ce7">
-<meta name="description" content="ארץ עיר אונליין - משחקים עם חברים בזמן אמת, צוברים מטבעות ומתקדמים ברמות">
+<meta name="description" content="ארץ עיר אונליין - משחקים עם חברים בזמן אמת, בלי הרשמה">
 <meta property="og:title" content="ארץ עיר - משחק אונליין עם חברים">
-<meta property="og:description" content="פותחים חדר, שולחים קוד לחברים ומשחקים ארץ עיר בזמן אמת.">
+<meta property="og:description" content="פותחים חדר, שולחים קוד לחברים ומשחקים ארץ עיר בזמן אמת. בלי הרשמה.">
 <meta property="og:type" content="website">
 <title>ארץ עיר - משחק אונליין עם חברים</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8C%8D%3C/text%3E%3C/svg%3E">
@@ -18,15 +18,14 @@
 <body>
 <div id="bg"></div>
 <div id="conn-banner" hidden>החיבור אבד, מתחברים מחדש...</div>
-<div id="announce" hidden></div>
 <main id="app"></main>
 <div id="chat-dock"></div>
 <div id="toasts"></div>
 <div id="floaters"></div>
 <div id="modals"></div>
 <canvas id="confetti"></canvas>
-<div id="update-overlay" hidden><div class="upd-box"><div class="upd-spin"></div><h1>מעדכנים את האתר</h1><p>זה לוקח רק רגע, ואז נחזור אוטומטית</p><a id="owner-link" href="#">כניסת מנהל</a></div></div>
 <noscript>המשחק דורש JavaScript.</noscript>
+<script src="js/peerjs.min.js"></script>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>
