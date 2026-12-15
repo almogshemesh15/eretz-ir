@@ -505,7 +505,7 @@ function wordsCard(o) {
     const on = c.online;
     if (!w.online) res.appendChild(h('div', { class: 'muted small' }, 'הבדיקה האונליין כבויה'));
     else if (on && on.ok === true) res.appendChild(h('div', { class: 'ok-text' }, '✓ נמצא באינטרנט: ' + on.label + (on.description ? ' — ' + on.description : '')));
-    else if (on && on.ok === false) res.appendChild(h('div', { class: 'muted small' }, '✗ לא נמצא באינטרנט בקטגוריה הזו'));
+    else if (on && on.ok === false) res.appendChild(h('div', { class: 'muted small' }, on.reason === 'wrong-category' ? '✗ קיים באינטרנט אבל לא מסווג בקטגוריה הזו' : '✗ לא נמצא באינטרנט'));
     else res.appendChild(h('div', { class: 'muted small' }, 'הבדיקה האונליין לא זמינה כרגע'));
     const acts = [];
     if (c.status === 'blocked') acts.push(ownerBtn('↩ שחרור חסימה', () => netSend({ type: 'owner', action: 'wordsRemove', key: o.wordKey, word: c.word, kind: 'block' })));

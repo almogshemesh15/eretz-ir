@@ -13,10 +13,10 @@ const RULES = {
   vehicles: { classes: ['Q42889'] },
   colors: { classes: ['Q1075'] },
   objects: { classes: ['Q8205328', 'Q7946', 'Q8063', 'Q11344', 'Q8502', 'Q4022', 'Q23397', 'Q165', 'Q34379', 'Q14745', 'Q39546'] },
-  famous: { classes: ['Q5', 'Q95074', 'Q215380'], minLinks: 3 },
+  famous: { classes: ['Q5', 'Q95074', 'Q215380'], minLinks: 1 },
   movies: { classes: ['Q11424', 'Q5398426', 'Q15416'] },
   singers: { classes: ['Q215380'], occupations: ['Q177220', 'Q639669'] },
-  sports: { classes: ['Q12973014', 'Q847017'], occupations: ['Q2066131'] },
+  sports: { classes: ['Q12973014', 'Q847017', 'Q31629', 'Q349'], occupations: ['Q2066131'] },
   brands: { classes: ['Q431289', 'Q783794', 'Q4830453'] }
 };
 
@@ -31,12 +31,16 @@ function searchText(text) {
     .trim();
 }
 
-function buildQuery(ids, rule) {
+export function buildQuery(ids, rule, part) {
   const vals = ids.map(i => 'wd:' + i).join(' ');
   const groups = [];
-  if (rule.classes) groups.push('{ VALUES ?cls { ' + rule.classes.map(i => 'wd:' + i).join(' ') + ' } ?item wdt:P31/wdt:P279* ?cls }');
-  if (rule.taxon) groups.push('{ VALUES ?tax { ' + rule.classes.map(i => 'wd:' + i).join(' ') + ' } ?item wdt:P171* ?tax }');
-  if (rule.occupations) groups.push('{ VALUES ?occ { ' + rule.occupations.map(i => 'wd:' + i).join(' ') + ' } ?item wdt:P106/wdt:P279* ?occ }');
+  const cl = rule.classes.map(i => 'wd:' + i).join(' ');
+  if (part !== 'extra') groups.push('{ VALUES ?cls { ' + cl + ' } ?item wdt:P31?/wdt:P279* ?cls }');
+  if (part !== 'main') {
+    if (rule.taxon) groups.push('{ VALUES ?tax { ' + cl + ' } ?item (wdt:P171|wdt:P279)* ?tax }');
+    if (rule.occupations) groups.push('{ VALUES ?occ { ' + rule.occupations.map(i => 'wd:' + i).join(' ') + ' } ?item wdt:P106/wdt:P279* ?occ }');
+  }
+  if (!groups.length) return null;
   const links = rule.minLinks ? ' ?item wikibase:sitelinks ?sl . FILTER(?sl >= ' + rule.minLinks + ')' : '';
   return 'SELECT ?item WHERE { VALUES ?item { ' + vals + ' } ' + groups.join(' UNION ') + links + ' } LIMIT 1';
 }
@@ -47,7 +51,7 @@ export function createVerifier(opts) {
       wikidataApi: 'https://www.wikidata.org/w/api.php',
       sparql: 'https://query.wikidata.org/sparql',
       userAgent: 'eretz-ir-game/2.0 (https://github.com/almogshemesh15/eretz-ir)',
-      timeout: 3500,
+      timeout: 11000,
       concurrency: 4,
       perMinute: 90,
       negativeTtl: 12 * 3600 * 1000,
@@ -86,12 +90,19 @@ export function createVerifier(opts) {
     const sRes = await getJson(sUrl);
     const found = Array.isArray(sRes && sRes.search) ? sRes.search : [];
     const exact = found.filter(x => x && /^Q\d+$/.test(x.id) && (fold(x.label || '') === fq || fold((x.match && x.match.text) || '') === fq));
-    if (!exact.length) return { ok: false };
+    if (!exact.length) return { ok: false, reason: 'no-entity' };
     const ids = exact.slice(0, 20).map(x => x.id);
-    const query = buildQuery(ids, rule);
-    const rRes = await getJson(o.sparql + '?format=json&query=' + encodeURIComponent(query));
-    const rows = (rRes && rRes.results && rRes.results.bindings) || [];
-    if (!rows.length) return { ok: false };
+    const parts = ['main'];
+    if (rule.taxon || rule.occupations) parts.push('extra');
+    let rows = [];
+    for (const part of parts) {
+      const query = buildQuery(ids, rule, part);
+      if (!query) continue;
+      const rRes = await getJson(o.sparql + '?format=json&query=' + encodeURIComponent(query));
+      rows = (rRes && rRes.results && rRes.results.bindings) || [];
+      if (rows.length) break;
+    }
+    if (!rows.length) return { ok: false, reason: 'wrong-category' };
     const qid = String(rows[0].item.value).split('/').pop();
     const hit = exact.find(x => x.id === qid) || exact[0];
     return { ok: true, qid, label: hit.label || q, description: hit.description || '' };

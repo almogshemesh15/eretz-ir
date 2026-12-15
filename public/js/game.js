@@ -6,7 +6,7 @@ export const MAX_ANSWER = 40;
 export const SCORE = { unique: 10, shared: 5 };
 export const ITEM_LIMITS = { double: 1, shield: 1, hint: 3 };
 export const BOT_LEVELS = { easy: 0.5, medium: 0.75, hard: 0.95 };
-const CHECK_TIMEOUT = 7000;
+const CHECK_TIMEOUT = 20000;
 const BOT_NAMES = ['רובי', 'בוטי', 'ננו', 'פיקסל', 'סקיפי', 'זיגי', 'בלינק', 'טורבו', 'ג׳יני', 'מגה', 'לייזר', 'קוסמו'];
 
 export function defaultSettings() {
