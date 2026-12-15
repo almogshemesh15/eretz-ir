@@ -2,30 +2,21 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#6c5ce7">
-<meta name="description" content="ארץ עיר אונליין - משחקים עם חברים בזמן אמת, בלי הרשמה">
-<meta property="og:title" content="ארץ עיר - משחק אונליין עם חברים">
-<meta property="og:description" content="פותחים חדר, שולחים קוד לחברים ומשחקים ארץ עיר בזמן אמת. בלי הרשמה.">
-<meta property="og:type" content="website">
-<title>ארץ עיר - משחק אונליין עם חברים</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8C%8D%3C/text%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ארץ עיר</title>
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#14122b;color:#fff;font-family:system-ui,sans-serif;text-align:center}
+.s{width:56px;height:56px;margin:0 auto 18px;border-radius:50%;border:6px solid rgba(255,255,255,.2);border-top-color:#ffd43b;animation:r .9s linear infinite}
+@keyframes r{to{transform:rotate(360deg)}}
+a{color:#ffd43b}
+</style>
 </head>
 <body>
-<div id="bg"></div>
-<div id="conn-banner" hidden>החיבור אבד, מתחברים מחדש...</div>
-<main id="app"></main>
-<div id="chat-dock"></div>
-<div id="toasts"></div>
-<div id="floaters"></div>
-<div id="modals"></div>
-<canvas id="confetti"></canvas>
-<noscript>המשחק דורש JavaScript.</noscript>
-<script src="js/peerjs.min.js"></script>
-<script type="module" src="js/main.js"></script>
+<div><div class="s"></div><h1>ארץ עיר</h1><p>מעבירים אותך למשחק... אם השרת ישן זה יכול לקחת כדקה</p><p><a id="l" href="https://eretz-ir-1crh.onrender.com/">לחצו כאן אם לא עברתם אוטומטית</a></p></div>
+<script>
+var t="https://eretz-ir-1crh.onrender.com/"+location.search+location.hash;
+document.getElementById("l").href=t;
+location.replace(t);
+</script>
 </body>
 </html>
