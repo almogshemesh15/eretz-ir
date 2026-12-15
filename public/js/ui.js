@@ -1,4 +1,4 @@
-import { h, hueOf } from './util.js';
+import { h, hueOf, fmtNum } from './util.js';
 
 export function avatarEl(p, cls) {
   const frame = p.frame ? ' ' + p.frame : '';
@@ -14,5 +14,5 @@ export function levelPill(level) {
 }
 
 export function coinChip(n) {
-  return h('span', { class: 'coin-chip' }, '🪙 ' + n);
+  return h('span', { class: 'coin-chip' }, '🪙 ' + fmtNum(n));
 }

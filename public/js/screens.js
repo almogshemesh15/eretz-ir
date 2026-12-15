@@ -1,4 +1,4 @@
-import { h, clear, sfx, toast, modal, confetti } from './util.js';
+import { h, clear, sfx, toast, modal, confetti, fmtNum } from './util.js';
 import { app, auth } from './state.js';
 import { api } from './net.js';
 import { avatarEl, nameEl, levelPill } from './ui.js';
@@ -125,7 +125,7 @@ export function logout() {
 function xpBar(u) {
   const span = Math.max(1, u.xpTo - u.xpFrom);
   const pct = Math.max(0, Math.min(100, ((u.xp - u.xpFrom) / span) * 100));
-  return h('div', { class: 'xp' }, h('div', { class: 'xpbar' }, h('i', { style: { width: pct + '%' } })), h('div', { class: 'xp-txt' }, u.xp - u.xpFrom + ' / ' + span + ' ניסיון'));
+  return h('div', { class: 'xp' }, h('div', { class: 'xpbar' }, h('i', { style: { width: pct + '%' } })), h('div', { class: 'xp-txt' }, fmtNum(u.xp - u.xpFrom) + ' / ' + fmtNum(span) + ' ניסיון'));
 }
 
 function renameModal() {
@@ -164,7 +164,7 @@ function profileCard() {
         { class: 'grow', style: { minWidth: 0 } },
         h('div', { class: 'prof-name' }, nameEl(p), h('button', { class: 'icon-mini', title: 'שינוי שם', onClick: renameModal }, '✏️')),
         u.equipped.title ? h('div', { class: 'muted small' }, u.equipped.title) : null,
-        h('div', { class: 'row', style: { gap: '8px', marginTop: '4px' } }, levelPill(u.level), h('span', { class: 'coin-chip' }, '🪙 ' + u.coins), u.boostGames > 0 ? h('span', { class: 'boost-chip' }, '⚡ בוסט ' + u.boostGames) : null)
+        h('div', { class: 'row', style: { gap: '8px', marginTop: '4px' } }, levelPill(u.level), h('span', { class: 'coin-chip' }, '🪙 ' + fmtNum(u.coins)), u.boostGames > 0 ? h('span', { class: 'boost-chip' }, '⚡ בוסט ' + u.boostGames) : null)
       )
     ),
     xpBar(u)
@@ -249,12 +249,12 @@ function questsPanel() {
                 disabled: !done,
                 onClick: () => netSend({ type: 'claimQuest', id: q.id })
               },
-              '🪙 ' + q.reward
+              '🪙 ' + fmtNum(q.reward)
             )
       )
     );
   }
-  const cap = h('div', { class: 'card' }, h('h3', null, '🪙 רווח מהמשחקים היום'), h('div', { class: 'xpbar' }, h('i', { style: { width: Math.min(100, (u.earnedToday / u.dailyCap) * 100) + '%' } })), h('div', { class: 'muted small', style: { marginTop: '6px' } }, u.earnedToday + ' מתוך ' + u.dailyCap + ' מטבעות (תקרה יומית). בונוסים ומשימות לא נספרים'));
+  const cap = h('div', { class: 'card' }, h('h3', null, '🪙 רווח מהמשחקים היום'), h('div', { class: 'xpbar' }, h('i', { style: { width: Math.min(100, (u.earnedToday / u.dailyCap) * 100) + '%' } })), h('div', { class: 'muted small', style: { marginTop: '6px' } }, fmtNum(u.earnedToday) + ' מתוך ' + fmtNum(u.dailyCap) + ' מטבעות (תקרה יומית). בונוסים ומשימות לא נספרים'));
   const tips = h('div', { class: 'card' }, h('h3', null, '💡 איך מרוויחים יותר?'), h('ul', { class: 'tips' }, h('li', null, 'ניצחון נותן +25 מטבעות, מקום שני +10'), h('li', null, 'כל 4 נקודות במשחק שוות מטבע'), h('li', null, 'משחק נגד בוטים נותן 40% מהרווח הרגיל'), h('li', null, 'בונוס יומי עולה ככל שמתחברים ברצף')));
   return h('div', null, box, cap, tips);
 }
@@ -277,7 +277,7 @@ function shopItemCard(kind, offer, ownedFlag, equippedFlag, preview, title, sub)
           netSend({ type: 'buy', kind, id: offer.id });
         }
       },
-      '🪙 ' + offer.price
+      '🪙 ' + fmtNum(offer.price)
     );
   return h('div', { class: 'item-card' + (equippedFlag ? ' eq' : '') + (ownedFlag ? ' owned' : '') + (locked ? ' locked' : '') }, h('div', { class: 'pv' }, preview), h('div', { class: 'ttl' }, title), sub ? h('div', { class: 'muted small' }, sub) : null, h('div', { class: 'act' }, action));
 }
@@ -287,7 +287,7 @@ function shopPanel() {
   const shop = app.shop;
   const wrap = h('div', null);
   const me = { id: u.uid, name: u.name, emoji: u.avatar, frame: u.equipped.frame, fx: u.equipped.fx };
-  wrap.appendChild(h('div', { class: 'card center' }, avatarEl(me, 'lg'), h('div', { class: 'prof-name', style: { justifyContent: 'center', marginTop: '6px' } }, nameEl(me)), u.equipped.title ? h('div', { class: 'muted' }, u.equipped.title) : null, h('div', { class: 'coin-chip big', style: { marginTop: '8px' } }, '🪙 ' + u.coins)));
+  wrap.appendChild(h('div', { class: 'card center' }, avatarEl(me, 'lg'), h('div', { class: 'prof-name', style: { justifyContent: 'center', marginTop: '6px' } }, nameEl(me)), u.equipped.title ? h('div', { class: 'muted' }, u.equipped.title) : null, h('div', { class: 'coin-chip big', style: { marginTop: '8px' } }, '🪙 ' + fmtNum(u.coins))));
 
   const items = h('div', { class: 'grid2' });
   const countOf = id => (id === 'xpboost' ? u.boostGames + ' משחקים' : (u.inv[id] || 0) + ' ברשותך');
@@ -313,7 +313,7 @@ function shopPanel() {
                 netSend({ type: 'buy', kind: 'item', id: it.id });
               }
             },
-            '🪙 ' + it.price
+            '🪙 ' + fmtNum(it.price)
           )
         )
       )
@@ -363,7 +363,7 @@ function achPanel() {
   const done = u.ach.filter(a => a.done).length;
   const grid = h('div', { class: 'grid2' });
   for (const a of u.ach) {
-    grid.appendChild(h('div', { class: 'item-card ach' + (a.done ? ' owned' : ' locked') }, h('div', { class: 'pv big' }, a.done ? a.emoji : '🔒'), h('div', { class: 'ttl' }, a.name), h('div', { class: 'muted small' }, a.desc), h('div', { class: 'small', style: { fontWeight: 700 } }, a.done ? '✓ הושג' : 'פרס: 🪙 ' + a.reward)));
+    grid.appendChild(h('div', { class: 'item-card ach' + (a.done ? ' owned' : ' locked') }, h('div', { class: 'pv big' }, a.done ? a.emoji : '🔒'), h('div', { class: 'ttl' }, a.name), h('div', { class: 'muted small' }, a.desc), h('div', { class: 'small', style: { fontWeight: 700 } }, a.done ? '✓ הושג' : 'פרס: 🪙 ' + fmtNum(a.reward))));
   }
   const s = u.stats;
   const stats = h(
@@ -373,12 +373,12 @@ function achPanel() {
     h(
       'div',
       { class: 'stat-grid' },
-      h('div', null, h('b', null, s.games), h('span', null, 'משחקים')),
-      h('div', null, h('b', null, s.wins), h('span', null, 'ניצחונות')),
-      h('div', null, h('b', null, s.unique), h('span', null, 'מילים ייחודיות')),
-      h('div', null, h('b', null, s.bestRound), h('span', null, 'סיבוב שיא')),
-      h('div', null, h('b', null, s.earned), h('span', null, 'מטבעות הורווחו')),
-      h('div', null, h('b', null, u.daily.streak), h('span', null, 'ימי רצף'))
+      h('div', null, h('b', null, fmtNum(s.games)), h('span', null, 'משחקים')),
+      h('div', null, h('b', null, fmtNum(s.wins)), h('span', null, 'ניצחונות')),
+      h('div', null, h('b', null, fmtNum(s.unique)), h('span', null, 'מילים ייחודיות')),
+      h('div', null, h('b', null, fmtNum(s.bestRound)), h('span', null, 'סיבוב שיא')),
+      h('div', null, h('b', null, fmtNum(s.earned)), h('span', null, 'מטבעות הורווחו')),
+      h('div', null, h('b', null, fmtNum(u.daily.streak)), h('span', null, 'ימי רצף'))
     )
   );
   return h('div', null, stats, h('div', { class: 'card' }, h('h3', null, '🏅 הישגים (' + done + '/' + u.ach.length + ')'), grid));
@@ -423,7 +423,7 @@ function boardPanel() {
           h('div', { class: 'rank' }, i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1),
           avatarEl({ id: r.name, name: r.name, emoji: r.emoji, frame: r.frame }, 'sm'),
           h('div', { class: 'grow', style: { minWidth: 0 } }, h('div', { class: 'nm' }, nameEl(r)), h('div', { class: 'muted small' }, 'רמה ' + r.level + (r.title ? ' · ' + r.title : ''))),
-          h('div', { class: 'score' }, r.value)
+          h('div', { class: 'score' }, fmtNum(r.value))
         )
       );
     });
@@ -599,11 +599,11 @@ function ownerPanel() {
       h(
         'div',
         { class: 'stat-grid' },
-        h('div', null, h('b', null, st.users), h('span', null, 'משתמשים')),
-        h('div', null, h('b', null, st.online), h('span', null, 'מחוברים עכשיו')),
-        h('div', null, h('b', null, st.rooms), h('span', null, 'חדרים פעילים')),
-        h('div', null, h('b', null, st.games), h('span', null, 'משחקים שוחקו')),
-        h('div', null, h('b', null, st.coins), h('span', null, 'מטבעות במערכת')),
+        h('div', null, h('b', null, fmtNum(st.users)), h('span', null, 'משתמשים')),
+        h('div', null, h('b', null, fmtNum(st.online)), h('span', null, 'מחוברים עכשיו')),
+        h('div', null, h('b', null, fmtNum(st.rooms)), h('span', null, 'חדרים פעילים')),
+        h('div', null, h('b', null, fmtNum(st.games)), h('span', null, 'משחקים שוחקו')),
+        h('div', null, h('b', null, fmtNum(st.coins)), h('span', null, 'מטבעות במערכת')),
         h('div', null, h('b', null, st.banned), h('span', null, 'חסומים'))
       ),
       h('div', { class: 'muted small', style: { marginTop: '10px' } }, 'אחסון: ' + (st.storage === 'github' ? 'GitHub' : 'קובץ מקומי') + ' · שמירה אחרונה: ' + fmt(st.saved) + ' · גרסה ' + st.version),
@@ -711,14 +711,14 @@ export function handleHubMessages(conn) {
     if (m.ok) {
       sfx.score();
       confetti('small');
-      toast('🎁 קיבלת ' + m.coins + ' מטבעות! רצף: ' + m.streak);
-      for (const a of m.ach || []) toast(a.emoji + ' הישג חדש: ' + a.name + ' (+' + a.reward + ')');
+      toast('🎁 קיבלת ' + fmtNum(m.coins) + ' מטבעות! רצף: ' + m.streak);
+      for (const a of m.ach || []) toast(a.emoji + ' הישג חדש: ' + a.name + ' (+' + fmtNum(a.reward) + ')');
     } else toast(m.text || 'לא ניתן לקחת עכשיו', 'warn');
   });
   conn.on('questClaim', m => {
     if (m.ok) {
       sfx.score();
-      toast('🪙 +' + m.coins + ' מטבעות על המשימה!');
+      toast('🪙 +' + fmtNum(m.coins) + ' מטבעות על המשימה!');
     } else toast(m.text, 'warn');
   });
   conn.on('bought', m => {

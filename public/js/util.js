@@ -294,3 +294,9 @@ export function modal(title, body, actions) {
   root.appendChild(back);
   return close;
 }
+
+export function fmtNum(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return String(n);
+  return v.toLocaleString('en-US', { maximumFractionDigits: 2 });
+}

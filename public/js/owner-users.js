@@ -1,4 +1,4 @@
-import { h, modal } from './util.js';
+import { h, modal, fmtNum } from './util.js';
 import { app } from './state.js';
 import { avatarEl } from './ui.js';
 
@@ -8,7 +8,7 @@ const FILTERS = [
   ['banned', '🚫 חסומים'],
   ['new', '🆕 חדשים (שבוע)'],
   ['noGames', 'בלי משחקים'],
-  ['rich', '🪙 1000+']
+  ['rich', '🪙 1,000+']
 ];
 
 const SORTS = [
@@ -153,13 +153,13 @@ function listView(ctx) {
           { class: 'grow', style: { minWidth: 0 } },
           h('div', null, h('b', null, u.name), u.online ? ' 🟢' : '', u.banned ? ' 🚫' : '', u.isOwner ? ' 👑' : '', u.inRoom ? ' 🏠' : '', u.hasNote ? ' 📝' : ''),
           h('div', { class: 'muted small ltr', style: { textAlign: 'right', overflow: 'hidden', textOverflow: 'ellipsis' } }, u.email),
-          h('div', { class: 'muted small' }, 'רמה ' + u.level + ' · 🪙 ' + u.coins + ' · ' + u.games + ' משחקים · ' + u.wins + ' נצחונות · ' + (u.online ? 'מחובר' : ago(u.lastSeen)))
+          h('div', { class: 'muted small' }, 'רמה ' + u.level + ' · 🪙 ' + fmtNum(u.coins) + ' · ' + fmtNum(u.games) + ' משחקים · ' + fmtNum(u.wins) + ' נצחונות · ' + (u.online ? 'מחובר' : ago(u.lastSeen)))
         ),
         h('span', { class: 'muted', style: { fontSize: '1.4rem' } }, '‹')
       )
     );
   }
-  const count = o.usersTotal > o.users.length ? 'מוצגים ' + o.users.length + ' מתוך ' + o.usersTotal + ' תוצאות' : o.usersTotal + ' תוצאות';
+  const count = o.usersTotal > o.users.length ? 'מוצגים ' + fmtNum(o.users.length) + ' מתוך ' + fmtNum(o.usersTotal) + ' תוצאות' : fmtNum(o.usersTotal) + ' תוצאות';
   wrap.appendChild(
     section(
       '👥 ניהול משתמשים',
@@ -249,15 +249,15 @@ function detailView(ctx) {
       h(
         'div',
         { class: 'stat-grid' },
-        h('div', null, h('b', null, d.coins), h('span', null, '🪙 מטבעות')),
+        h('div', null, h('b', null, fmtNum(d.coins)), h('span', null, '🪙 מטבעות')),
         h('div', null, h('b', null, d.level), h('span', null, 'רמה (' + levelPct + '% לבאה)')),
-        h('div', null, h('b', null, d.xp), h('span', null, 'ניסיון')),
-        h('div', null, h('b', null, d.stats.games), h('span', null, 'משחקים')),
-        h('div', null, h('b', null, d.stats.wins), h('span', null, 'נצחונות')),
-        h('div', null, h('b', null, d.stats.unique), h('span', null, 'מילים ייחודיות')),
-        h('div', null, h('b', null, d.streak), h('span', null, 'רצף יומי')),
-        h('div', null, h('b', null, d.earnedToday), h('span', null, 'הרוויח היום')),
-        h('div', null, h('b', null, d.stats.earned), h('span', null, 'הרוויח בסך הכול')),
+        h('div', null, h('b', null, fmtNum(d.xp)), h('span', null, 'ניסיון')),
+        h('div', null, h('b', null, fmtNum(d.stats.games)), h('span', null, 'משחקים')),
+        h('div', null, h('b', null, fmtNum(d.stats.wins)), h('span', null, 'נצחונות')),
+        h('div', null, h('b', null, fmtNum(d.stats.unique)), h('span', null, 'מילים ייחודיות')),
+        h('div', null, h('b', null, fmtNum(d.streak)), h('span', null, 'רצף יומי')),
+        h('div', null, h('b', null, fmtNum(d.earnedToday)), h('span', null, 'הרוויח היום')),
+        h('div', null, h('b', null, fmtNum(d.stats.earned)), h('span', null, 'הרוויח בסך הכול')),
         h('div', null, h('b', null, d.ach.length), h('span', null, 'הישגים'))
       ),
       h('div', { class: 'muted small', style: { marginTop: '10px' } }, 'הצטרף: ' + dateStr(d.created) + ' · נראה לאחרונה: ' + dateStr(d.lastSeen))
@@ -289,7 +289,7 @@ function detailView(ctx) {
   wrap.appendChild(
     section(
       '⭐ רמה וניסיון',
-      h('div', { class: 'muted small' }, 'רמה ' + d.level + ' · ' + d.xp + ' ניסיון (הבאה ב-' + d.xpTo + ')'),
+      h('div', { class: 'muted small' }, 'רמה ' + d.level + ' · ' + fmtNum(d.xp) + ' ניסיון (הבאה ב-' + fmtNum(d.xpTo) + ')'),
       actions(...[-500, -100, 100, 500, 2000].map(n => btn((n > 0 ? '+' : '') + n + ' ניסיון', () => act('giveXp', { amount: n }), n < 0 ? 'accent' : ''))),
       h('div', { class: 'row', style: { marginTop: '10px' } }, h('div', { class: 'grow' }, field('level', { placeholder: 'רמה חדשה (1-200)', inputmode: 'numeric', dir: 'ltr' })), btn('קביעת רמה', () => {
         const v = num('level');

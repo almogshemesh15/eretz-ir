@@ -2,7 +2,7 @@ import { app, auth } from './state.js';
 import { Conn } from './net.js';
 import { CATEGORIES, firstLetter, clean, fold } from './words.js';
 import { categoryEmoji, MAX_PLAYERS, MAX_CATEGORIES } from './game.js';
-import { h, clear, store, sfx, isSoundOn, setSound, confetti, toast, floatEmoji, fmtTime, copyText, modal, vibrate } from './util.js';
+import { h, clear, store, sfx, isSoundOn, setSound, confetti, toast, floatEmoji, fmtTime, copyText, modal, vibrate, fmtNum } from './util.js';
 import { avatarEl as avatar, nameEl } from './ui.js';
 import { showSplash } from './splash.js';
 import { renderLoading, renderAuth, renderHub, refreshHub, handleHubMessages, logout, stopOwnerPoll } from './screens.js';
@@ -901,12 +901,12 @@ function viewResults() {
       pids.map(pid => {
         const d = r.detail[pid][cat];
         const label = d.kind === 'empty' ? '—' : d.text;
-        const ptsText = d.kind === 'rejected' ? 'נפסל' : d.kind === 'badletter' ? 'אות שגויה' : d.kind === 'empty' ? '0' : '+' + d.pts;
+        const ptsText = d.kind === 'rejected' ? 'נפסל' : d.kind === 'badletter' ? 'אות שגויה' : d.kind === 'empty' ? '0' : '+' + fmtNum(d.pts);
         return h('td', { class: 'cell k-' + d.kind }, h('div', { class: 'w' }, label), h('span', { class: 'p' }, ptsText + (d.dbl ? ' x2' : '')));
       })
     )
   );
-  const totalRow = h('tr', null, h('td', null, 'סה״כ סיבוב'), pids.map(pid => h('td', { style: { fontWeight: 900, fontSize: '1.2rem' } }, r.scores[pid])));
+  const totalRow = h('tr', null, h('td', null, 'סה״כ סיבוב'), pids.map(pid => h('td', { style: { fontWeight: 900, fontSize: '1.2rem' } }, fmtNum(r.scores[pid]))));
   el.appendChild(h('div', { class: 'card' }, h('div', { class: 'table-wrap' }, h('table', { class: 'res' }, h('thead', null, head), h('tbody', null, body, totalRow)))));
   const best = Math.max(...pids.map(p => r.scores[p]));
   const winners = pids.filter(p => r.scores[p] === best && best > 0).map(p => playerOf(p)).filter(Boolean);
@@ -914,7 +914,7 @@ function viewResults() {
   const board = h('div', { class: 'board' });
   for (const { p, rank } of rankList(st.players)) {
     const d = r.scores[p.id];
-    board.appendChild(h('div', { class: 'item' + (p.id === me ? ' me' : '') }, h('div', { class: 'rank' }, medal(rank)), avatar(p, 'sm'), h('div', { class: 'grow', style: { fontWeight: 700 } }, p.name), d ? h('div', { class: 'delta' }, '+' + d) : null, h('div', { class: 'score' }, p.score)));
+    board.appendChild(h('div', { class: 'item' + (p.id === me ? ' me' : '') }, h('div', { class: 'rank' }, medal(rank)), avatar(p, 'sm'), h('div', { class: 'grow', style: { fontWeight: 700 } }, p.name), d ? h('div', { class: 'delta' }, '+' + fmtNum(d)) : null, h('div', { class: 'score' }, fmtNum(p.score))));
   }
   el.appendChild(h('div', { class: 'card' }, h('h3', null, '🏆 טבלת ניקוד'), board));
   const last = st.round >= st.totalRounds;
@@ -942,11 +942,11 @@ function rewardsCard() {
   const r = st.rewards && st.rewards[app.session.selfId];
   if (!r) return null;
   const card = h('div', { class: 'card rewards' }, h('h3', null, '🎁 הפרסים שלך'));
-  card.appendChild(h('div', { class: 'rw-row' }, h('div', { class: 'rw big' }, h('b', null, '🪙 +' + r.coins), h('span', null, 'מטבעות')), h('div', { class: 'rw big' }, h('b', null, '⭐ +' + r.xp), h('span', null, r.boosted ? 'ניסיון (⚡ בוסט ×2)' : 'ניסיון'))));
+  card.appendChild(h('div', { class: 'rw-row' }, h('div', { class: 'rw big' }, h('b', null, '🪙 +' + fmtNum(r.coins)), h('span', null, 'מטבעות')), h('div', { class: 'rw big' }, h('b', null, '⭐ +' + fmtNum(r.xp)), h('span', null, r.boosted ? 'ניסיון (⚡ בוסט ×2)' : 'ניסיון'))));
   if (r.levelUp) card.appendChild(h('div', { class: 'levelup' }, '🎉 עלית לרמה ' + r.level + '!'));
   if (r.mult < 1) card.appendChild(h('div', { class: 'muted small' }, '🤖 משחק עם בוטים נותן ' + Math.round(r.mult * 100) + '% מהרווח הרגיל. שחקו עם חברים כדי לקבל יותר'));
   if (r.capped) card.appendChild(h('div', { class: 'muted small' }, 'הגעת לתקרת המטבעות היומית ממשחקים'));
-  for (const a of r.ach || []) card.appendChild(h('div', { class: 'ach-got' }, a.emoji + ' הישג חדש: ' + a.name + ' (+' + a.reward + ' 🪙)'));
+  for (const a of r.ach || []) card.appendChild(h('div', { class: 'ach-got' }, a.emoji + ' הישג חדש: ' + a.name + ' (+' + fmtNum(a.reward) + ' 🪙)'));
   for (const q of r.quests || []) card.appendChild(h('div', { class: 'ach-got' }, '📋 משימה הושלמה: ' + q + ' (אספו בלשונית משימות)'));
   return card;
 }
@@ -965,12 +965,12 @@ function viewFinal() {
   const pod = h('div', { class: 'podium' });
   for (const x of order) {
     const cls = 'p' + x.rank;
-    pod.appendChild(h('div', { class: 'spot ' + cls }, x.rank === 1 ? h('div', { class: 'crown' }, '👑') : null, avatar(x.p), h('div', { style: { fontWeight: 800 } }, nameEl(x.p)), h('div', { class: 'block' }, x.p.score)));
+    pod.appendChild(h('div', { class: 'spot ' + cls }, x.rank === 1 ? h('div', { class: 'crown' }, '👑') : null, avatar(x.p), h('div', { style: { fontWeight: 800 } }, nameEl(x.p)), h('div', { class: 'block' }, fmtNum(x.p.score))));
   }
   el.appendChild(h('div', { class: 'card' }, pod));
   const rest = ranked.filter(x => x.rank > 3);
   const board = h('div', { class: 'board' });
-  for (const { p, rank } of rest) board.appendChild(h('div', { class: 'item' + (p.id === me ? ' me' : '') }, h('div', { class: 'rank' }, rank), avatar(p, 'sm'), h('div', { class: 'grow', style: { fontWeight: 700 } }, nameEl(p)), h('div', { class: 'score' }, p.score)));
+  for (const { p, rank } of rest) board.appendChild(h('div', { class: 'item' + (p.id === me ? ' me' : '') }, h('div', { class: 'rank' }, rank), avatar(p, 'sm'), h('div', { class: 'grow', style: { fontWeight: 700 } }, nameEl(p)), h('div', { class: 'score' }, fmtNum(p.score))));
   if (rest.length) el.appendChild(h('div', { class: 'card' }, h('h3', null, 'שאר השחקנים'), board));
   const aw = st.awards || {};
   const awards = [];
@@ -978,7 +978,7 @@ function viewFinal() {
     if (!a) return;
     const p = playerOf(a.pid);
     if (!p) return;
-    awards.push(h('div', { class: 'award' }, h('div', { class: 'ic' }, icon), h('div', { class: 't' }, title), h('div', null, p.emoji + ' ' + p.name), h('div', { class: 'muted small' }, a.value + ' ' + suffix)));
+    awards.push(h('div', { class: 'award' }, h('div', { class: 'ic' }, icon), h('div', { class: 't' }, title), h('div', null, p.emoji + ' ' + p.name), h('div', { class: 'muted small' }, fmtNum(a.value) + ' ' + suffix)));
   };
   add('🦄', 'הכי יצירתי', aw.creative, 'תשובות ייחודיות');
   add('🎯', 'הכי מדויק', aw.accurate, 'תשובות תקינות');
