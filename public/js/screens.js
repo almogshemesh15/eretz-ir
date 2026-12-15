@@ -4,7 +4,7 @@ import { api } from './net.js';
 import { avatarEl, nameEl, levelPill } from './ui.js';
 import { usersCard, bulkCard, logCard } from './owner-users.js';
 import { socialBlock } from './social.js';
-import { authScene, authHero, authMarquee } from './authscene.js';
+import { authHero, authMarquee, hubHero } from './authscene.js';
 
 const root = document.getElementById('app');
 const OWNER_EMAIL = 'almogshemesh11@gmail.com';
@@ -88,7 +88,6 @@ export function renderAuth(note) {
       if (e.key === 'Enter') go();
     });
   }
-  root.appendChild(authScene());
   root.appendChild(
     h(
       'div',
@@ -697,7 +696,19 @@ export function renderHub(prefillCode) {
   } else panel = playPanel();
   const done = u.quests.filter(q => q.progress >= q.goal && !q.claimed).length;
   if (done && app.tab !== 'quests') bar.querySelectorAll('.tab')[1].appendChild(h('span', { class: 'dot' }, done));
-  root.appendChild(h('div', null, app.topbar(''), profileCard(), bar, panel));
+  const fresh = !app.hubSeen;
+  app.hubSeen = true;
+  const hero = hubHero(
+    u,
+    () => {
+      sfx.click();
+      app.tab = 'play';
+      renderHub();
+      window.scrollTo(0, 0);
+    },
+    app.tab !== 'play'
+  );
+  root.appendChild(h('div', { class: fresh ? 'hub-enter' : '' }, app.topbar(''), hero, profileCard(), bar, panel, app.tab === 'play' ? authMarquee() : null));
   window.scrollTo(0, y);
 }
 
