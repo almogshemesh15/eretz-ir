@@ -2091,3 +2091,16 @@ textarea:focus {
   color: var(--ok);
   font-weight: 700;
 }
+
+.owner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+  align-items: center;
+}
+
+.owner-row.user:hover {
+  background: var(--card);
+  outline: 2px solid var(--line);
+}

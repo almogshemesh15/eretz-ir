@@ -112,6 +112,22 @@ function validEmail(e) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e);
 }
 
+function banActive(u) {
+  if (!u || !u.banned) return false;
+  if (u.banUntil && Date.now() >= u.banUntil) {
+    u.banned = false;
+    u.banUntil = 0;
+    u.banReason = '';
+    store.touch();
+    return false;
+  }
+  return true;
+}
+
+function banInfo(u) {
+  return { reason: u.banReason || '', until: u.banUntil || 0 };
+}
+
 function cleanDisplayName(v) {
   return String(v || '').replace(/\s+/g, ' ').trim().slice(0, 14);
 }
@@ -158,7 +174,7 @@ async function handleLogin(body, ip) {
   const u = db.users[email];
   const ok = u && (await verifyPassword(String(body.password || ''), u.hash));
   if (!ok) return { code: 401, error: 'אימייל או סיסמה שגויים' };
-  if (u.banned) return { code: 403, error: 'החשבון נחסם' };
+  if (banActive(u)) return { code: 403, error: 'החשבון נחסם' + (u.banReason ? ': ' + u.banReason : '') };
   loginLimit.clear(key);
   return { code: 200, token: issueToken(u) };
 }
@@ -348,7 +364,7 @@ function err(uid, text) {
 }
 
 function leaderboard(kind) {
-  const list = Object.values(db.users).filter(u => !u.banned && u.stats.games > 0);
+  const list = Object.values(db.users).filter(u => !banActive(u) && u.stats.games > 0);
   const key = kind === 'wins' ? u => u.stats.wins : kind === 'coins' ? u => u.stats.earned : u => u.xp;
   list.sort((a, b) => key(b) - key(a));
   return list.slice(0, 20).map(u => ({
@@ -376,7 +392,7 @@ function ownerStats() {
     rooms: rooms.size,
     games: users.reduce((a, u) => a + u.stats.games, 0),
     coins: users.reduce((a, u) => a + u.coins, 0),
-    banned: users.filter(u => u.banned).length,
+    banned: users.filter(u => banActive(u)).length,
     saved: store.lastSaved,
     saveError: store.lastError,
     storage: backend instanceof GithubBackend ? 'github' : 'file',
@@ -387,23 +403,74 @@ function ownerStats() {
   };
 }
 
-function ownerUsers(query) {
-  const q = String(query || '').trim().toLowerCase();
-  let list = Object.values(db.users);
-  if (q) list = list.filter(u => u.email.includes(q) || u.name.toLowerCase().includes(q));
-  list.sort((a, b) => b.lastSeen - a.lastSeen);
-  return list.slice(0, 60).map(u => ({
+const ownerView = { query: '', filter: 'all', sort: 'seen' };
+const OWNER_FILTERS = ['all', 'online', 'banned', 'new', 'noGames', 'rich'];
+const OWNER_SORTS = ['seen', 'coins', 'level', 'games', 'created', 'name'];
+const KIND_KEYS = { avatar: 'avatars', frame: 'frames', fx: 'fx', title: 'titles', theme: 'themes' };
+const SHOP_ITEMS = ['hint', 'double', 'shield', 'xpboost'];
+
+function ownerUserRow(u) {
+  return {
     email: u.email,
     name: u.name,
+    avatar: u.avatar,
     coins: u.coins,
+    xp: u.xp,
     level: eco.levelOf(u.xp),
     games: u.stats.games,
     wins: u.stats.wins,
-    banned: !!u.banned,
+    banned: banActive(u),
+    banUntil: u.banUntil || 0,
     online: sessions.has(u.uid),
+    inRoom: roomOf.get(u.uid) || '',
+    isOwner: u.email === eco.OWNER_EMAIL,
+    hasNote: !!u.note,
     created: u.created,
     lastSeen: u.lastSeen
-  }));
+  };
+}
+
+function ownerUsers(view) {
+  const v = view || ownerView;
+  const q = String(v.query || '').trim().toLowerCase();
+  let list = Object.values(db.users);
+  if (q) list = list.filter(u => u.email.includes(q) || u.name.toLowerCase().includes(q) || String(u.uid) === q);
+  const now = Date.now();
+  if (v.filter === 'online') list = list.filter(u => sessions.has(u.uid));
+  else if (v.filter === 'banned') list = list.filter(u => banActive(u));
+  else if (v.filter === 'new') list = list.filter(u => now - u.created < 7 * 86400000);
+  else if (v.filter === 'noGames') list = list.filter(u => !u.stats.games);
+  else if (v.filter === 'rich') list = list.filter(u => u.coins >= 1000);
+  const keys = {
+    seen: (a, b) => b.lastSeen - a.lastSeen,
+    coins: (a, b) => b.coins - a.coins,
+    level: (a, b) => b.xp - a.xp,
+    games: (a, b) => b.stats.games - a.stats.games,
+    created: (a, b) => b.created - a.created,
+    name: (a, b) => a.name.localeCompare(b.name, 'he')
+  };
+  list.sort(keys[v.sort] || keys.seen);
+  return { users: list.slice(0, 100).map(ownerUserRow), usersTotal: list.length, usersAll: Object.keys(db.users).length, view: { query: v.query, filter: v.filter, sort: v.sort } };
+}
+
+function ownerUserDetail(u) {
+  const row = ownerUserRow(u);
+  return Object.assign(row, {
+    uid: u.uid,
+    xpFrom: eco.xpForLevel(row.level),
+    xpTo: eco.xpForLevel(row.level + 1),
+    equipped: u.equipped,
+    owned: u.owned,
+    inv: u.inv,
+    boostGames: u.boostGames,
+    streak: u.daily.streak,
+    dailyLast: u.daily.last,
+    earnedToday: u.earned.date === eco.todayKey() ? u.earned.coins : 0,
+    stats: u.stats,
+    ach: u.ach,
+    banReason: u.banReason || '',
+    note: u.note || ''
+  });
 }
 
 function ownerRooms() {
@@ -429,57 +496,236 @@ function broadcastAll(msg) {
   for (const s of sessions.values()) sendWs(s.ws, msg);
 }
 
+function ownerLogPush(text) {
+  if (!Array.isArray(db.meta.ownerLog)) db.meta.ownerLog = [];
+  db.meta.ownerLog.unshift({ t: Date.now(), text: String(text).slice(0, 200) });
+  if (db.meta.ownerLog.length > 150) db.meta.ownerLog.length = 150;
+}
+
+function clampInt(v, min, max) {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n)) return null;
+  return Math.max(min, Math.min(max, n));
+}
+
+function kickSession(t, payload) {
+  const s = sessions.get(t.uid);
+  if (!s) return;
+  if (payload) sendWs(s.ws, payload);
+  s.ws.close();
+}
+
 async function handleOwner(u, msg) {
   if (u.email !== eco.OWNER_EMAIL) return err(u.uid, 'אין הרשאה');
   const target = msg.email ? db.users[cleanEmail(msg.email)] : null;
   const reply = data => sendUser(u.uid, { type: 'owner', action: msg.action, ...data });
+  const isSelf = !!target && target.email === eco.OWNER_EMAIL;
+  const need = () => err(u.uid, 'המשתמש לא נמצא');
+  const done = (text, t, extra) => {
+    store.touch();
+    ownerLogPush(text + (t ? ' · ' + t.name + ' (' + t.email + ')' : ''));
+    if (t && db.users[t.email]) {
+      pushMe(t);
+      refreshProfile(t);
+    }
+    return reply({ ok: true, text, ...ownerUsers(), user: t && db.users[t.email] ? ownerUserDetail(t) : undefined, ...(extra || {}) });
+  };
   switch (msg.action) {
     case 'stats':
       return reply({ stats: ownerStats(), rooms: ownerRooms() });
-    case 'users':
-      return reply({ users: ownerUsers(msg.query) });
+    case 'users': {
+      if (typeof msg.query === 'string') ownerView.query = msg.query.slice(0, 60);
+      if (OWNER_FILTERS.includes(msg.filter)) ownerView.filter = msg.filter;
+      if (OWNER_SORTS.includes(msg.sort)) ownerView.sort = msg.sort;
+      return reply(ownerUsers());
+    }
+    case 'user':
+      if (!target) return need();
+      return reply({ user: ownerUserDetail(target), ...ownerUsers() });
+    case 'log':
+      return reply({ log: db.meta.ownerLog || [] });
     case 'give': {
-      const amount = Math.max(-1000000, Math.min(1000000, Math.round(Number(msg.amount) || 0)));
+      const amount = clampInt(msg.amount, -1000000, 1000000);
       if (!target || !amount) return err(u.uid, 'משתמש או סכום לא תקינים');
       target.coins = Math.max(0, target.coins + amount);
-      store.touch();
-      pushMe(target);
-      return reply({ ok: true, text: 'עודכן: ' + target.name + ' ← ' + target.coins + ' מטבעות', users: ownerUsers(msg.query) });
+      return done((amount > 0 ? 'נוספו ' : 'הורדו ') + Math.abs(amount) + ' מטבעות, סה"כ ' + target.coins, target);
     }
-    case 'ban':
-    case 'unban': {
-      if (!target || target.email === eco.OWNER_EMAIL) return err(u.uid, 'לא ניתן לבצע');
-      target.banned = msg.action === 'ban';
-      if (target.banned) {
-        leaveCurrent(target.uid);
-        const s = sessions.get(target.uid);
-        if (s) {
-          sendWs(s.ws, { type: 'banned' });
-          s.ws.close();
-        }
+    case 'setCoins': {
+      const v = clampInt(msg.value, 0, 1000000000);
+      if (!target || v === null) return err(u.uid, 'משתמש או סכום לא תקינים');
+      target.coins = v;
+      return done('המטבעות נקבעו ל-' + v, target);
+    }
+    case 'setLevel': {
+      const v = clampInt(msg.value, 1, 200);
+      if (!target || v === null) return err(u.uid, 'משתמש או רמה לא תקינים');
+      target.xp = eco.xpForLevel(v);
+      return done('הרמה נקבעה ל-' + v, target);
+    }
+    case 'giveXp': {
+      const v = clampInt(msg.amount, -10000000, 10000000);
+      if (!target || !v) return err(u.uid, 'משתמש או כמות לא תקינים');
+      target.xp = Math.max(0, target.xp + v);
+      return done((v > 0 ? 'נוסף ניסיון ' : 'הופחת ניסיון ') + Math.abs(v) + ', רמה ' + eco.levelOf(target.xp), target);
+    }
+    case 'setItem': {
+      const item = String(msg.item || '');
+      const v = clampInt(msg.value, 0, 9999);
+      if (!target || v === null || !SHOP_ITEMS.includes(item)) return err(u.uid, 'פריט לא תקין');
+      if (item === 'xpboost') target.boostGames = v;
+      else target.inv[item] = v;
+      const label = (eco.SHOP.items.find(x => x.id === item) || {}).name || item;
+      return done(label + ' נקבע ל-' + v, target);
+    }
+    case 'setOwned': {
+      const key = KIND_KEYS[msg.kind];
+      const id = String(msg.id || '');
+      if (!target || !key || !eco.SHOP[key].some(x => x.id === id)) return err(u.uid, 'פריט לא תקין');
+      const list = target.owned[key];
+      const has = list.includes(id);
+      if (msg.on && !has) list.push(id);
+      if (!msg.on && has) {
+        list.splice(list.indexOf(id), 1);
+        if (msg.kind === 'avatar') {
+          if (target.avatar === id) target.avatar = '🙂';
+        } else if (target.equipped[msg.kind] === id) target.equipped[msg.kind] = '';
       }
-      store.touch();
-      return reply({ ok: true, text: target.banned ? 'נחסם' : 'החסימה הוסרה', users: ownerUsers(msg.query) });
+      return done((msg.on ? 'ניתן פריט ' : 'הוסר פריט ') + id, target);
+    }
+    case 'ownAll':
+    case 'ownNone': {
+      if (!target) return need();
+      for (const kind of Object.keys(KIND_KEYS)) {
+        const key = KIND_KEYS[kind];
+        target.owned[key] = msg.action === 'ownAll' ? eco.SHOP[key].map(x => x.id) : [];
+      }
+      if (msg.action === 'ownNone') {
+        target.equipped = { frame: '', fx: '', title: '', theme: '' };
+        if (!eco.FREE_AVATARS.includes(target.avatar)) target.avatar = '🙂';
+      }
+      return done(msg.action === 'ownAll' ? 'ניתנו כל פריטי החנות' : 'כל פריטי החנות הוסרו', target);
+    }
+    case 'setAvatar': {
+      const v = String(msg.value || '').trim().slice(0, 8);
+      if (!target || !v) return err(u.uid, 'אווטאר לא תקין');
+      target.avatar = v;
+      return done('האווטאר עודכן', target);
+    }
+    case 'rename': {
+      const name = cleanDisplayName(msg.name);
+      if (!target || name.length < 2) return err(u.uid, 'שם חייב להכיל לפחות 2 תווים');
+      const old = target.name;
+      target.name = name;
+      return done('השם שונה מ-' + old + ' ל-' + name, target);
+    }
+    case 'setEmail': {
+      const email = cleanEmail(msg.newEmail);
+      if (!target || isSelf) return err(u.uid, 'לא ניתן לשנות אימייל למשתמש הזה');
+      if (!validEmail(email)) return err(u.uid, 'כתובת אימייל לא תקינה');
+      if (email === eco.OWNER_EMAIL || db.users[email]) return err(u.uid, 'האימייל כבר בשימוש');
+      const old = target.email;
+      delete db.users[old];
+      target.email = email;
+      db.users[email] = target;
+      return done('האימייל שונה מ-' + old, target, { goneEmail: old });
+    }
+    case 'setStreak': {
+      const v = clampInt(msg.value, 0, 9999);
+      if (!target || v === null) return err(u.uid, 'ערך לא תקין');
+      target.daily.streak = v;
+      return done('הרצף היומי נקבע ל-' + v, target);
+    }
+    case 'resetDaily': {
+      if (!target) return need();
+      target.daily.last = '';
+      target.earned = { date: '', coins: 0 };
+      return done('הבונוס היומי והמכסה היומית אופסו', target);
+    }
+    case 'resetStats': {
+      if (!target) return need();
+      target.stats = eco.newStats();
+      target.ach = [];
+      target.quests = { date: '', list: [] };
+      return done('הסטטיסטיקות וההישגים אופסו', target);
+    }
+    case 'resetAccount': {
+      if (!target || isSelf) return err(u.uid, 'לא ניתן לאפס את החשבון הזה');
+      const fresh = eco.newUserFields();
+      for (const k of Object.keys(fresh)) target[k] = fresh[k];
+      target.note = target.note || '';
+      return done('החשבון אופס להתחלה', target);
+    }
+    case 'ban': {
+      if (!target || isSelf) return err(u.uid, 'לא ניתן לחסום את המשתמש הזה');
+      const minutes = clampInt(msg.minutes, 0, 525600) || 0;
+      target.banned = true;
+      target.banReason = String(msg.reason || '').trim().slice(0, 120);
+      target.banUntil = minutes ? Date.now() + minutes * 60000 : 0;
+      leaveCurrent(target.uid);
+      kickSession(target, { type: 'banned', ...banInfo(target) });
+      return done(minutes ? 'נחסם ל-' + minutes + ' דקות' : 'נחסם לצמיתות', target);
+    }
+    case 'unban': {
+      if (!target) return need();
+      target.banned = false;
+      target.banUntil = 0;
+      target.banReason = '';
+      return done('החסימה הוסרה', target);
+    }
+    case 'kickRoom': {
+      if (!target) return need();
+      if (!roomOf.get(target.uid)) return err(u.uid, 'המשתמש לא נמצא בחדר');
+      leaveCurrent(target.uid);
+      sendUser(target.uid, { type: 'roomClosed' });
+      return done('המשתמש הוצא מהחדר', target);
+    }
+    case 'logout': {
+      if (!target || isSelf) return err(u.uid, 'לא ניתן לנתק את המשתמש הזה');
+      target.pv = (target.pv || 0) + 1;
+      leaveCurrent(target.uid);
+      kickSession(target, { type: 'authFail' });
+      return done('המשתמש נותק וצריך להתחבר מחדש', target);
+    }
+    case 'notify': {
+      const text = String(msg.text || '').trim().slice(0, 300);
+      if (!target || !text) return err(u.uid, 'נדרשת הודעה');
+      if (!sessions.has(target.uid)) return err(u.uid, 'המשתמש לא מחובר כרגע');
+      sendUser(target.uid, { type: 'notice', text });
+      return done('ההודעה נשלחה', target);
+    }
+    case 'note': {
+      if (!target) return need();
+      target.note = String(msg.text || '').trim().slice(0, 300);
+      return done('ההערה נשמרה', target);
+    }
+    case 'bulkGive': {
+      const amount = clampInt(msg.amount, -100000, 100000);
+      if (!amount) return err(u.uid, 'סכום לא תקין');
+      let n = 0;
+      for (const t of Object.values(db.users)) {
+        if (banActive(t)) continue;
+        if (msg.scope === 'online' && !sessions.has(t.uid)) continue;
+        t.coins = Math.max(0, t.coins + amount);
+        pushMe(t);
+        n += 1;
+      }
+      return done((amount > 0 ? 'נוספו ' : 'הורדו ') + Math.abs(amount) + ' מטבעות ל-' + n + ' משתמשים', null);
     }
     case 'resetPw': {
       const pw = String(msg.password || '');
       if (!target || pw.length < 6) return err(u.uid, 'נדרשת סיסמה של 6 תווים לפחות');
       target.hash = await hashPassword(pw);
       target.pv = (target.pv || 0) + 1;
-      const s = sessions.get(target.uid);
-      if (s) s.ws.close();
-      store.touch();
-      return reply({ ok: true, text: 'הסיסמה אופסה', users: ownerUsers(msg.query) });
+      kickSession(target);
+      return done('הסיסמה אופסה', target);
     }
     case 'delete': {
-      if (!target || target.email === eco.OWNER_EMAIL) return err(u.uid, 'לא ניתן למחוק');
+      if (!target || isSelf) return err(u.uid, 'לא ניתן למחוק');
       leaveCurrent(target.uid);
-      const s = sessions.get(target.uid);
-      if (s) s.ws.close();
+      kickSession(target);
       delete db.users[target.email];
       usersByUid.delete(target.uid);
-      store.touch();
-      return reply({ ok: true, text: 'המשתמש נמחק', users: ownerUsers(msg.query) });
+      return done('המשתמש ' + target.name + ' נמחק', null, { goneEmail: target.email });
     }
     case 'announce':
       db.meta.announcement = String(msg.text || '').slice(0, 200);
@@ -668,7 +914,7 @@ wss.on('connection', (ws, req) => {
         if (msg.type !== 'auth') return;
         const u = userFromToken(msg.token);
         if (!u) return sendWs(ws, { type: 'authFail' });
-        if (u.banned) return sendWs(ws, { type: 'banned' });
+        if (banActive(u)) return sendWs(ws, { type: 'banned', ...banInfo(u) });
         if (db.meta.maintenance && u.email !== eco.OWNER_EMAIL) return sendWs(ws, { type: 'config', config: configPayload() });
         user = u;
         clearTimeout(authTimer);
@@ -694,7 +940,7 @@ wss.on('connection', (ws, req) => {
         return;
       }
       if (db.meta.maintenance && user.email !== eco.OWNER_EMAIL) return;
-      if (user.banned) return;
+      if (banActive(user)) return;
       user.lastSeen = Date.now();
       await handleMessage(user, ws, msg);
     } catch (e) {

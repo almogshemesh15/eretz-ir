@@ -2,6 +2,7 @@ import { h, clear, sfx, toast, modal, confetti } from './util.js';
 import { app, auth } from './state.js';
 import { api } from './net.js';
 import { avatarEl, nameEl, levelPill } from './ui.js';
+import { usersCard, bulkCard, logCard } from './owner-users.js';
 
 const root = document.getElementById('app');
 const OWNER_EMAIL = 'almogshemesh11@gmail.com';
@@ -568,10 +569,25 @@ function ownerPanel() {
   if (!st) {
     wrap.appendChild(h('div', { class: 'card muted center' }, 'טוענים נתונים...'));
     netSend({ type: 'owner', action: 'stats' });
-    netSend({ type: 'owner', action: 'users', query: o.query });
+    netSend({ type: 'owner', action: 'users', query: o.query, filter: o.filter, sort: o.sort });
     return wrap;
   }
   const fmt = ms => (ms ? new Date(ms).toLocaleString('he-IL') : '—');
+  const ctx = {
+    send: netSend,
+    rerender: renderHub,
+    open: email => {
+      o.sel = email;
+      o.detail = null;
+      o.d = {};
+      netSend({ type: 'owner', action: 'user', email });
+      renderHub();
+    }
+  };
+  if (o.sel) {
+    wrap.appendChild(usersCard(ctx));
+    return wrap;
+  }
   wrap.appendChild(
     h(
       'div',
@@ -618,87 +634,12 @@ function ownerPanel() {
   }
   wrap.appendChild(h('div', { class: 'card' }, h('h3', null, '🏠 חדרים'), rooms));
 
-  const q = h('input', { type: 'text', placeholder: 'חיפוש לפי שם או אימייל', value: o.query });
-  const search = () => {
-    o.query = q.value;
-    netSend({ type: 'owner', action: 'users', query: q.value });
-  };
-  q.addEventListener('keydown', e => {
-    if (e.key === 'Enter') search();
-  });
-  const users = h('div', { class: 'owner-list' });
-  for (const u of o.users) {
-    users.appendChild(
-      h(
-        'div',
-        { class: 'owner-row user' + (u.banned ? ' banned' : '') },
-        h('div', { class: 'grow', style: { minWidth: 0 } }, h('div', null, h('b', null, u.name), u.online ? ' 🟢' : '', u.banned ? ' 🚫' : ''), h('div', { class: 'muted small ltr', style: { textAlign: 'right' } }, u.email), h('div', { class: 'muted small' }, 'רמה ' + u.level + ' · 🪙 ' + u.coins + ' · ' + u.games + ' משחקים · ' + u.wins + ' נצחונות')),
-        h(
-          'div',
-          { class: 'row', style: { gap: '6px' } },
-          ownerBtn('🪙', () => coinsModal(u)),
-          ownerBtn('🔑', () => passModal(u)),
-          ownerBtn(u.banned ? 'שחרור' : '🚫', () => netSend({ type: 'owner', action: u.banned ? 'unban' : 'ban', email: u.email, query: o.query })),
-          u.email === OWNER_EMAIL ? null : ownerBtn('🗑️', () => deleteModal(u))
-        )
-      )
-    );
+  wrap.appendChild(usersCard(ctx));
+  if (!o.sel) {
+    wrap.appendChild(bulkCard(ctx));
+    wrap.appendChild(logCard(ctx));
   }
-  wrap.appendChild(h('div', { class: 'card' }, h('h3', null, '👥 משתמשים'), h('div', { class: 'row' }, h('div', { class: 'grow' }, q), ownerBtn('חיפוש', search, 'primary')), h('div', { style: { height: '10px' } }), users));
   return wrap;
-}
-
-function coinsModal(u) {
-  const amount = h('input', { type: 'number', placeholder: 'סכום (שלילי להורדה)', value: '100', dir: 'ltr' });
-  modal('מטבעות ל-' + u.name, amount, close => [
-    h('button', { class: 'btn', onClick: close }, 'ביטול'),
-    h(
-      'button',
-      {
-        class: 'btn primary',
-        onClick: () => {
-          netSend({ type: 'owner', action: 'give', email: u.email, amount: Number(amount.value), query: app.owner.query });
-          close();
-        }
-      },
-      'עדכון'
-    )
-  ]);
-}
-
-function passModal(u) {
-  const pw = h('input', { type: 'text', placeholder: 'סיסמה חדשה (6 תווים לפחות)', dir: 'ltr' });
-  modal('איפוס סיסמה ל-' + u.name, pw, close => [
-    h('button', { class: 'btn', onClick: close }, 'ביטול'),
-    h(
-      'button',
-      {
-        class: 'btn primary',
-        onClick: () => {
-          netSend({ type: 'owner', action: 'resetPw', email: u.email, password: pw.value, query: app.owner.query });
-          close();
-        }
-      },
-      'איפוס'
-    )
-  ]);
-}
-
-function deleteModal(u) {
-  modal('למחוק את ' + u.name + '?', h('p', null, 'החשבון וכל ההתקדמות יימחקו לצמיתות.'), close => [
-    h('button', { class: 'btn', onClick: close }, 'ביטול'),
-    h(
-      'button',
-      {
-        class: 'btn accent',
-        onClick: () => {
-          netSend({ type: 'owner', action: 'delete', email: u.email, query: app.owner.query });
-          close();
-        }
-      },
-      'מחיקה'
-    )
-  ]);
 }
 
 export function renderHub(prefillCode) {
@@ -791,7 +732,25 @@ export function handleHubMessages(conn) {
   conn.on('owner', m => {
     if (m.stats) app.owner.stats = m.stats;
     if (m.rooms) app.owner.rooms = m.rooms;
-    if (m.users) app.owner.users = m.users;
+    if (m.users) {
+      app.owner.users = m.users;
+      app.owner.usersTotal = m.usersTotal || 0;
+      app.owner.usersAll = m.usersAll || 0;
+    }
+    if (m.user) {
+      app.owner.detail = m.user;
+      if (m.action === 'setEmail') app.owner.sel = m.user.email;
+    }
+    if (m.log) app.owner.log = m.log;
+    if (m.ok && ['delete'].includes(m.action)) {
+      app.owner.sel = '';
+      app.owner.detail = null;
+      app.owner.d = {};
+    }
+    if (m.ok) {
+      const clearKeys = { notify: ['msg'], ban: ['reason'], rename: ['name'], setAvatar: ['avatar'], setEmail: ['email'], setStreak: ['streak'], give: ['coins'], setCoins: ['coins'], setLevel: ['level'], bulkGive: ['bulk'] }[m.action];
+      for (const k of clearKeys || []) delete app.owner.d[k];
+    }
     if (m.words) app.owner.words = m.words;
     if (m.wordsList) app.owner.wordsList = m.wordsList;
     if (m.wordsCheck) app.owner.wordsCheck = m.wordsCheck;
@@ -799,7 +758,8 @@ export function handleHubMessages(conn) {
     if (m.text) toast(m.text, m.ok === false ? 'warn' : undefined);
     if (app.screen === 'hub' && app.tab === 'owner') {
       const ae = document.activeElement;
-      if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA') && root.contains(ae) && !m.wordsCheck && m.action !== 'wordsAdd') return;
+      const initiated = m.text || m.wordsCheck || m.action === 'users' || m.action === 'user' || m.action === 'log';
+      if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA') && root.contains(ae) && !initiated) return;
       renderHub();
     }
   });

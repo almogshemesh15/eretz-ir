@@ -1246,11 +1246,16 @@ function setupConn() {
     resetRoom();
     renderAuth('צריך להתחבר מחדש');
   });
-  conn.on('banned', () => {
+  conn.on('banned', m => {
     auth.clear();
     resetRoom();
     clear(root);
-    root.appendChild(h('div', { class: 'big-center' }, h('div', { style: { fontSize: '3rem' } }, '🚫'), h('h2', null, 'החשבון נחסם'), h('p', { class: 'muted' }, 'אם זו טעות, פנו למנהל האתר.')));
+    const until = m && m.until ? 'החסימה עד ' + new Date(m.until).toLocaleString('he-IL') : 'אם זו טעות, פנו למנהל האתר.';
+    root.appendChild(h('div', { class: 'big-center' }, h('div', { style: { fontSize: '3rem' } }, '🚫'), h('h2', null, 'החשבון נחסם'), m && m.reason ? h('p', null, 'סיבה: ' + m.reason) : null, h('p', { class: 'muted' }, until)));
+  });
+  conn.on('notice', m => {
+    sfx.click();
+    modal('📩 הודעה מהמנהל', h('p', { style: { whiteSpace: 'pre-wrap' } }, m.text));
   });
   conn.on('replaced', () => {
     resetRoom();
