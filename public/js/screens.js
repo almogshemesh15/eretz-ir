@@ -431,6 +431,136 @@ function ownerBtn(label, fn, cls) {
   return h('button', { class: 'btn tiny ' + (cls || ''), onClick: fn }, label);
 }
 
+const WORD_STATUS = { builtin: 'במילון הפנימי', added: 'נוספה ידנית', learned: 'נלמדה מהאינטרנט', blocked: 'חסומה' };
+
+function wordChips(title, words, kind, key, filter, hint) {
+  const f = filter.trim();
+  const shown = (f ? words.filter(w => w.includes(f)) : words).slice(0, 150);
+  const box = h('div', { class: 'word-chips' });
+  for (const w of shown) {
+    box.appendChild(
+      h(
+        'span',
+        { class: 'word-chip ' + kind },
+        w,
+        h('button', { class: 'x', title: kind === 'block' ? 'שחרור' : 'הסרה', onClick: () => netSend({ type: 'owner', action: 'wordsRemove', key, word: w, kind }) }, kind === 'block' ? '↩' : '✕')
+      )
+    );
+  }
+  if (!words.length) box.appendChild(h('span', { class: 'muted small' }, 'אין מילים'));
+  else if (!shown.length) box.appendChild(h('span', { class: 'muted small' }, 'אין התאמה לחיפוש'));
+  return h('div', { class: 'word-group' }, h('div', { class: 'word-title' }, title + ' (' + words.length + ')'), hint ? h('div', { class: 'muted small' }, hint) : null, box);
+}
+
+function wordsCard(o) {
+  const w = o.words;
+  if (!w) {
+    if (!o.wordsAsked) {
+      o.wordsAsked = true;
+      netSend({ type: 'owner', action: 'wordsInfo' });
+    }
+    return h('div', { class: 'card muted center' }, 'טוענים את מחסן המילים...');
+  }
+  if (!w.lists.some(l => l.key === o.wordKey)) o.wordKey = w.lists[0].key;
+  if (!o.wordsList || o.wordsList.key !== o.wordKey) {
+    if (o.wordsListAsked !== o.wordKey) {
+      o.wordsListAsked = o.wordKey;
+      netSend({ type: 'owner', action: 'wordsList', key: o.wordKey });
+    }
+  }
+  const cur = w.lists.find(l => l.key === o.wordKey);
+  const list = o.wordsList && o.wordsList.key === o.wordKey ? o.wordsList : { add: [], learned: [], block: [] };
+
+  const sel = h('select', null, w.lists.map(l => h('option', { value: l.key, selected: l.key === o.wordKey }, l.emoji + ' ' + l.label + ' · ' + (l.builtin + l.added + l.learned) + ' מילים')));
+  sel.addEventListener('change', () => {
+    o.wordKey = sel.value;
+    o.wordsList = null;
+    o.wordsCheck = null;
+    o.wordsListAsked = '';
+    renderHub();
+  });
+
+  const addBox = h('textarea', { rows: '3', placeholder: 'מילים להוספה, מופרדות בפסיק או בשורה חדשה', maxlength: '4000' });
+  addBox.value = o.draftAdd;
+  addBox.addEventListener('input', () => (o.draftAdd = addBox.value));
+  const addBtn = ownerBtn('➕ הוספה למחסן', () => netSend({ type: 'owner', action: 'wordsAdd', key: o.wordKey, text: addBox.value }), 'primary');
+
+  const checkIn = h('input', { type: 'text', placeholder: 'לבדוק מילה (במילון ובאינטרנט)', maxlength: '40', value: o.draftCheck });
+  checkIn.addEventListener('input', () => (o.draftCheck = checkIn.value));
+  const doCheck = () => {
+    if (!checkIn.value.trim()) return;
+    o.wordsCheck = { pending: true, word: checkIn.value.trim() };
+    netSend({ type: 'owner', action: 'wordsCheck', key: o.wordKey, word: checkIn.value });
+    renderHub();
+  };
+  checkIn.addEventListener('keydown', e => {
+    if (e.key === 'Enter') doCheck();
+  });
+
+  const res = h('div', { class: 'word-result' });
+  const c = o.wordsCheck;
+  if (c && c.pending) res.appendChild(h('div', { class: 'muted small' }, 'בודקים את "' + c.word + '"...'));
+  else if (c && c.key === o.wordKey) {
+    res.appendChild(h('div', null, h('b', null, c.word), ' · ' + (c.status ? WORD_STATUS[c.status] : 'לא במילון')));
+    const on = c.online;
+    if (!w.online) res.appendChild(h('div', { class: 'muted small' }, 'הבדיקה האונליין כבויה'));
+    else if (on && on.ok === true) res.appendChild(h('div', { class: 'ok-text' }, '✓ נמצא באינטרנט: ' + on.label + (on.description ? ' — ' + on.description : '')));
+    else if (on && on.ok === false) res.appendChild(h('div', { class: 'muted small' }, '✗ לא נמצא באינטרנט בקטגוריה הזו'));
+    else res.appendChild(h('div', { class: 'muted small' }, 'הבדיקה האונליין לא זמינה כרגע'));
+    const acts = [];
+    if (c.status === 'blocked') acts.push(ownerBtn('↩ שחרור חסימה', () => netSend({ type: 'owner', action: 'wordsRemove', key: o.wordKey, word: c.word, kind: 'block' })));
+    else {
+      if (!c.status) acts.push(ownerBtn('➕ הוספה למחסן', () => netSend({ type: 'owner', action: 'wordsAdd', key: o.wordKey, text: c.word }), 'primary'));
+      acts.push(ownerBtn('🚫 חסימת המילה', () => netSend({ type: 'owner', action: 'wordsBlock', key: o.wordKey, word: c.word }), 'accent'));
+    }
+    res.appendChild(h('div', { class: 'row', style: { marginTop: '6px' } }, acts));
+  }
+
+  const filter = h('input', { type: 'text', placeholder: 'סינון הרשימות למטה', value: o.draftFilter });
+  filter.addEventListener('input', () => {
+    o.draftFilter = filter.value;
+    clearTimeout(filter._t);
+    filter._t = setTimeout(() => {
+      o.refocusFilter = true;
+      renderHub();
+    }, 250);
+  });
+  if (o.refocusFilter) {
+    o.refocusFilter = false;
+    setTimeout(() => {
+      filter.focus();
+      filter.setSelectionRange(filter.value.length, filter.value.length);
+    }, 0);
+  }
+
+  const st = w.stats || {};
+  return h(
+    'div',
+    { class: 'card' },
+    h('h3', null, '📚 מחסן מילים'),
+    h('div', { class: 'muted small', style: { marginBottom: '8px' } }, 'מילה שלא ברשימה נבדקת אוטומטית באינטרנט (ויקינתונים) לפי הקטגוריה. אם נמצאה היא מתקבלת ונשמרת במחסן. מכאן אפשר להוסיף מילים, לחסום מילים ולהסיר.'),
+    h(
+      'div',
+      { class: 'toggle-row' },
+      h('div', { style: { fontWeight: 700 } }, w.envOff ? 'בדיקה אונליין: כבויה בהגדרות השרת' : w.online ? 'בדיקה אונליין: פעילה' : 'בדיקה אונליין: כבויה'),
+      w.envOff ? null : h('button', { class: 'switch' + (w.online ? ' on' : ''), onClick: () => netSend({ type: 'owner', action: 'wordsOnline', on: !w.online }) })
+    ),
+    h('div', { class: 'muted small', style: { margin: '6px 0 10px' } }, 'נבדקו: ' + (st.checks || 0) + ' · נמצאו: ' + (st.found || 0) + ' · לא נמצאו: ' + (st.notFound || 0) + ' · שגיאות: ' + (st.errors || 0) + ' · ממטמון: ' + (st.cached || 0) + ' · מעל המכסה: ' + (st.limited || 0)),
+    h('div', { class: 'row', style: { marginBottom: '10px' } }, ownerBtn('🧹 ניקוי מטמון בדיקות', () => netSend({ type: 'owner', action: 'wordsClearCache' }))),
+    h('div', { class: 'field-block' }, sel),
+    cur ? h('div', { class: 'muted small', style: { margin: '6px 0 10px' } }, 'מובנות: ' + cur.builtin + ' · נוספו ידנית: ' + cur.added + ' · נלמדו: ' + cur.learned + ' · חסומות: ' + cur.blocked) : null,
+    addBox,
+    h('div', { class: 'row', style: { margin: '6px 0 12px' } }, addBtn),
+    h('div', { class: 'row' }, h('div', { class: 'grow' }, checkIn), ownerBtn('בדיקה', doCheck, 'primary')),
+    res,
+    h('div', { style: { height: '10px' } }),
+    filter,
+    wordChips('✍️ נוספו ידנית', list.add, 'add', o.wordKey, o.draftFilter),
+    wordChips('🌐 נלמדו מהאינטרנט', list.learned, 'learned', o.wordKey, o.draftFilter, 'מילים שנמצאו באינטרנט ואושרו. אם אחת שגויה אפשר להסיר או לחסום.'),
+    wordChips('🚫 חסומות', list.block, 'block', o.wordKey, o.draftFilter, 'לא יתקבלו גם אם הן במילון או באינטרנט.')
+  );
+}
+
 function ownerPanel() {
   const o = app.owner;
   const st = o.stats;
@@ -480,6 +610,7 @@ function ownerPanel() {
       h('div', { class: 'toggle-row' }, h('div', { style: { fontWeight: 700 } }, st.maintenance ? 'פעיל כרגע' : 'כבוי'), h('button', { class: 'switch' + (st.maintenance ? ' on' : ''), onClick: () => netSend({ type: 'owner', action: 'maintenance', on: !st.maintenance }) }))
     )
   );
+  wrap.appendChild(wordsCard(o));
   const rooms = h('div', { class: 'owner-list' });
   if (!o.rooms.length) rooms.appendChild(h('div', { class: 'muted' }, 'אין חדרים פעילים'));
   for (const r of o.rooms) {
@@ -661,10 +792,14 @@ export function handleHubMessages(conn) {
     if (m.stats) app.owner.stats = m.stats;
     if (m.rooms) app.owner.rooms = m.rooms;
     if (m.users) app.owner.users = m.users;
+    if (m.words) app.owner.words = m.words;
+    if (m.wordsList) app.owner.wordsList = m.wordsList;
+    if (m.wordsCheck) app.owner.wordsCheck = m.wordsCheck;
+    if (m.action === 'wordsAdd' && m.ok) app.owner.draftAdd = '';
     if (m.text) toast(m.text, m.ok === false ? 'warn' : undefined);
     if (app.screen === 'hub' && app.tab === 'owner') {
       const ae = document.activeElement;
-      if (ae && ae.tagName === 'INPUT' && root.contains(ae)) return;
+      if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA') && root.contains(ae) && !m.wordsCheck && m.action !== 'wordsAdd') return;
       renderHub();
     }
   });

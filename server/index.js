@@ -7,6 +7,9 @@ import { Store, FileBackend, GithubBackend } from './storage.js';
 import { hashPassword, verifyPassword, signToken, verifyToken, randomId, RateLimiter } from './auth.js';
 import * as eco from './economy.js';
 import { Host } from '../public/js/game.js';
+import { dictKeyOf } from '../public/js/words.js';
+import { createWordbank } from './wordbank.js';
+import { createVerifier } from './verify.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(here, '..', 'public');
@@ -30,6 +33,13 @@ const SECRET = process.env.TOKEN_SECRET || db.meta.secret;
 const OWNER_CODE = process.env.OWNER_CODE || '';
 if (!db.meta.announcement) db.meta.announcement = '';
 if (db.meta.maintenance === undefined) db.meta.maintenance = false;
+
+const wordbank = createWordbank(db, store);
+const verifierOpts = {};
+if (process.env.WIKIDATA_API) verifierOpts.wikidataApi = process.env.WIKIDATA_API;
+if (process.env.WIKIDATA_SPARQL) verifierOpts.sparql = process.env.WIKIDATA_SPARQL;
+const verifier = createVerifier(verifierOpts);
+const onlineEnabled = () => process.env.ONLINE_CHECK !== '0' && db.meta.onlineCheck !== false;
 
 const usersByUid = new Map();
 for (const u of Object.values(db.users)) {
@@ -278,6 +288,14 @@ function createRoom(isPublic) {
       }
       store.touch();
       return out;
+    },
+    verify: async (category, text) => {
+      if (!onlineEnabled()) return null;
+      const key = dictKeyOf(category);
+      if (!key) return null;
+      const r = await verifier.check(key, text);
+      if (r && r.ok === true) wordbank.learn(key, text);
+      return r;
     }
   };
   room.host = new Host(code, emit, hooks, { isPublic, allowForceEnd: process.env.ALLOW_FORCE_END === '1' });
@@ -399,6 +417,14 @@ function ownerRooms() {
   }));
 }
 
+function wordsInfo() {
+  return { lists: wordbank.info(), online: onlineEnabled(), envOff: process.env.ONLINE_CHECK === '0', stats: verifier.stats() };
+}
+
+function validListKey(key) {
+  return wordbank.info().some(l => l.key === key);
+}
+
 function broadcastAll(msg) {
   for (const s of sessions.values()) sendWs(s.ws, msg);
 }
@@ -472,6 +498,48 @@ async function handleOwner(u, msg) {
       destroyRoom(room);
       return reply({ ok: true, text: 'החדר נסגר', stats: ownerStats(), rooms: ownerRooms() });
     }
+    case 'wordsInfo':
+      return reply({ words: wordsInfo() });
+    case 'wordsList': {
+      if (!validListKey(msg.key)) return err(u.uid, 'רשימה לא קיימת');
+      return reply({ words: wordsInfo(), wordsList: wordbank.detail(msg.key) });
+    }
+    case 'wordsAdd': {
+      if (!validListKey(msg.key)) return err(u.uid, 'רשימה לא קיימת');
+      const r = wordbank.addMany(msg.key, msg.text);
+      const parts = [];
+      if (r.added) parts.push('נוספו ' + r.added);
+      if (r.unblocked) parts.push('שוחררו מחסימה ' + r.unblocked);
+      if (r.exists) parts.push('כבר קיימות ' + r.exists);
+      if (r.invalid) parts.push('לא תקינות ' + r.invalid);
+      return reply({ ok: r.added + r.unblocked > 0, text: parts.join(' · ') || 'לא הוזנו מילים', words: wordsInfo(), wordsList: wordbank.detail(msg.key) });
+    }
+    case 'wordsRemove': {
+      if (!validListKey(msg.key)) return err(u.uid, 'רשימה לא קיימת');
+      const kind = ['add', 'learned', 'block', 'builtin'].includes(msg.kind) ? msg.kind : 'add';
+      const r = wordbank.remove(msg.key, msg.word, kind);
+      const text = !r.ok ? 'המילה לא נמצאה' : kind === 'builtin' ? 'המילה נחסמה' : kind === 'block' ? 'החסימה הוסרה' : 'המילה הוסרה';
+      return reply({ ok: r.ok, text, words: wordsInfo(), wordsList: wordbank.detail(msg.key) });
+    }
+    case 'wordsBlock': {
+      if (!validListKey(msg.key)) return err(u.uid, 'רשימה לא קיימת');
+      const r = wordbank.block(msg.key, msg.word);
+      return reply({ ok: r.ok, text: r.ok ? 'המילה נחסמה' : 'מילה לא תקינה', words: wordsInfo(), wordsList: wordbank.detail(msg.key) });
+    }
+    case 'wordsCheck': {
+      if (!validListKey(msg.key)) return err(u.uid, 'רשימה לא קיימת');
+      const word = String(msg.word || '').trim().slice(0, 40);
+      if (!word) return err(u.uid, 'לא הוזנה מילה');
+      const online = await verifier.check(msg.key, word);
+      return reply({ wordsCheck: { key: msg.key, word, status: wordbank.status(msg.key, word), online }, words: wordsInfo() });
+    }
+    case 'wordsOnline':
+      db.meta.onlineCheck = !!msg.on;
+      store.touch();
+      return reply({ ok: true, text: db.meta.onlineCheck ? 'הבדיקה האונליין הופעלה' : 'הבדיקה האונליין כובתה', words: wordsInfo() });
+    case 'wordsClearCache':
+      verifier.clearCache();
+      return reply({ ok: true, text: 'המטמון נוקה', words: wordsInfo() });
     case 'saveNow':
       await store.flush();
       return reply({ ok: !store.lastError, text: store.lastError ? 'שגיאת שמירה: ' + store.lastError : 'נשמר', stats: ownerStats() });

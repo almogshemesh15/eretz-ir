@@ -65,6 +65,7 @@ body {
 
 button,
 input,
+textarea,
 select {
   font-family: inherit;
   font-size: inherit;
@@ -2008,4 +2009,85 @@ html[data-skin='night'] {
 
 .pw-btn {
   direction: ltr;
+}
+
+textarea {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--card2);
+  border: 2px solid var(--line);
+  border-radius: 14px;
+  padding: 12px 14px;
+  outline: none;
+  color: var(--text);
+  resize: vertical;
+}
+
+textarea:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 4px rgba(108, 92, 231, 0.16);
+}
+
+.word-group {
+  margin-top: 14px;
+}
+
+.word-title {
+  font-weight: 800;
+  margin-bottom: 4px;
+}
+
+.word-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.word-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--card2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 4px 6px 4px 12px;
+  font-size: 0.9rem;
+}
+
+.word-chip.learned {
+  border-color: var(--ok);
+}
+
+.word-chip.block {
+  border-color: var(--bad);
+}
+
+.word-chip .x {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  color: var(--muted);
+  min-width: 26px;
+  min-height: 26px;
+  border-radius: 50%;
+  padding: 0;
+}
+
+.word-result {
+  margin-top: 8px;
+  background: var(--card2);
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+
+.word-result:empty {
+  display: none;
+}
+
+.ok-text {
+  color: var(--ok);
+  font-weight: 700;
 }

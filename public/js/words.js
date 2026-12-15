@@ -49,10 +49,10 @@ export const CATEGORIES = [
   { id: 'כלי רכב', emoji: '🚗', dict: 'vehicles', def: false },
   { id: 'צבע', emoji: '🎨', dict: 'colors', def: false },
   { id: 'חפץ בבית', emoji: '🛋️', dict: 'objects', def: false },
-  { id: 'סרט / סדרה', emoji: '🎬', dict: null, def: false },
-  { id: 'זמר / להקה', emoji: '🎤', dict: null, def: false },
-  { id: 'ספורטאי / קבוצה', emoji: '⚽', dict: null, def: false },
-  { id: 'מותג', emoji: '🏷️', dict: null, def: false }
+  { id: 'סרט / סדרה', emoji: '🎬', dict: 'movies', def: false },
+  { id: 'זמר / להקה', emoji: '🎤', dict: 'singers', def: false },
+  { id: 'ספורטאי / קבוצה', emoji: '⚽', dict: 'sports', def: false },
+  { id: 'מותג', emoji: '🏷️', dict: 'brands', def: false }
 ];
 
 const RAW = {
@@ -69,7 +69,11 @@ const RAW = {
   colors: `אדום, אפור, אפרסק, אינדיגו, בורדו, בז׳, ברונזה, גינס, זהב, זית, חום, חרדל, חכלילי, טורקיז, ירוק, ירקרק, כחול, כסף, כתום, כרום, כחלחל, לבן, לילך, לבנדר, לימון, מג׳נטה, מנטה, נחושת, סגול, ענבר, פוקסיה, פנינה, צהוב, קרם, קפה, קורל, קאמל, שחור, שנהב, שמנת, תכלת, תפוז, ורוד, ורוד בהיר, כחול כהה, ירוק זית, ירוק בהיר, אפור כהה, צהוב לימון`,
   objects: `אבן, אגרטל, אופניים, אוזניות, אמבטיה, ארון, ארנק, אקדח צעצוע, אהיל, אלבום, בקבוק, ברז, בלון, בובה, בית, בריכה, ביצה, בגד, בטון, גשר, גרב, גלגל, גיטרה, גביע, גלידה, גג, גדר, דלת, דף, דוד שמש, דיסק, דלי, דגל, דשא, הר, היכל, הליקופטר, וילון, ויטרינה, ורדרד, זכוכית, זוג, זמן, זרקור, חלון, חולצה, חבל, חרב, חומה, חדר, חצר, חלוק, חותם, טלפון, טלוויזיה, טבעת, טיל, טלית, טוסטר, טירה, יד, ים, יומן, ידית, כיסא, כוס, כדור, כפית, כרית, כובע, כלי, כבל, כותרת, לוח, לפיד, לבנה, ליטר, לחצן, מיטה, מחשב, מפתח, מראה, מזלג, מכונית, מספריים, מנורה, מקרר, מטרייה, מגירה, מחק, מקל, מגדל, מדרגות, נייר, נעל, נר, נקודה, נוף, נברשת, ספר, סכין, סיר, ספה, סבון, סולם, סנדל, סוס עץ, עט, עגלה, עיפרון, עוגן, עט נובע, ענן, עמוד, פעמון, פסנתר, פח, פנס, פרוזדור, פתק, פלאפון, פטיש, פיסול, צלחת, צעצוע, צלם, צינור, צנצנת, צפירה, קופסה, קיר, קרח, קשת, קערה, קלמר, קוביה, קומקום, רכבת, רדיו, רצפה, רמזור, ריהוט, רחוב, רימון, שולחן, שעון, שמלה, שמיכה, שקית, שער, שביל, שלט, שפופרת, שואב אבק, תיק, תמונה, תנור, תקרה, תרמיל, תכשיט, תחנה, תקליט, תיבה`,
   famous: `אלברט איינשטיין, איינשטיין, אבי ניר, אסי עזר, אביב גפן, אייל גולן, אריק איינשטיין, אושר כהן, ארז טל, אורנה דץ, אילנה דיין, אדל, אריאנה גרנדה, בנימין נתניהו, בן גוריון, דוד בן גוריון, בוב מרלי, ביונסה, בראד פיט, ג׳ורג׳ קלוני, גל גדות, גולדה מאיר, גנדלף, דני אבדיה, דנה אינטרנשיונל, דוד לוי, דונלד טראמפ, דיוויד בקהאם, האלק, הארי פוטר, וויל סמית, וינסטון צ׳רצ׳יל, ז׳אק שיראק, זהבה בן, חנן בן ארי, טיילור סוויפט, טום קרוז, טום הנקס, יובל נחמן דיסקין, יובל המבולבל, יעקב שחר, יהורם גאון, ירדן הראל, יונתן גפן, כריסטיאנו רונאלדו, רונאלדו, ליאו מסי, מסי, לאונרדו דיקפריו, ליונל מסי, מייקל ג׳קסון, מייקל ג׳ורדן, מארק צוקרברג, מוצרט, מרילין מונרו, מדונה, מאיר אריאל, מיקי מאוס, נלסון מנדלה, נתן אלתרמן, נטע ברזילי, נועה קירל, נעמי שמר, עומר אדם, עידן רייכל, עידן עמדי, עדן בן זקן, עופר שכטר, פאבלו פיקאסו, פיקאסו, פרדי מרקורי, פלה, צ׳רלי צ׳פלין, קים קרדשיאן, קובי בראיינט, קובי אשרת, רוני שוורץ, רוברט דה נירו, רפאל נדאל, שרית חדד, שלמה ארצי, שלמה המלך, שמעון פרס, שקד, שאקירה, תומר חן, תום קרוז, תמר אשכנזי, אלון אברהמי, אברהם לינקולן, לינקולן, ביל גייטס, סטיב ג׳ובס, אילון מאסק, נפוליאון, מוזס, משה רבנו, דוד המלך, יצחק רבין, רבין, אריאל שרון, אהוד ברק, בני גנץ, יאיר לפיד, מיכאל ג׳קסון, אלביס פרסלי, ג׳ון לנון, ג׳ון לנון, פול מקרטני, אדוארד סנודן, סטיבן ספילברג, ספילברג, ג׳ניפר לופז, לואי ארמסטרונג, בטהובן, באך, שופן`,
-  names: ``
+  names: ``,
+  movies: ``,
+  singers: ``,
+  sports: ``,
+  brands: ``
 };
 
 export const LISTS = {};
@@ -87,18 +91,85 @@ for (const key of Object.keys(LISTS)) {
   SETS[key] = new Set(LISTS[key].map(fold));
 }
 
-export function inDictionary(category, text) {
+const RUNTIME = { add: {}, learned: {}, block: {} };
+const RT_SETS = { add: {}, learned: {}, block: {} };
+const RT_KINDS = ['add', 'learned', 'block'];
+
+export function setRuntimeWords(data) {
+  for (const kind of RT_KINDS) {
+    RUNTIME[kind] = {};
+    RT_SETS[kind] = {};
+    const src = (data && data[kind]) || {};
+    for (const key of Object.keys(src)) {
+      if (!(key in RAW) || !Array.isArray(src[key])) continue;
+      const list = src[key].map(w => String(w)).filter(w => clean(w));
+      RUNTIME[kind][key] = list;
+      RT_SETS[kind][key] = new Set(list.map(fold));
+    }
+  }
+}
+
+export function dictKeyOf(category) {
   const cat = CATEGORIES.find(c => c.id === category);
-  if (!cat || !cat.dict) return false;
-  const set = SETS[cat.dict];
-  if (!set) return false;
-  return set.has(fold(text));
+  return cat && cat.dict ? cat.dict : null;
+}
+
+export function wordStatus(key, text) {
+  if (!key || !(key in RAW)) return null;
+  const f = fold(text);
+  if (!f) return null;
+  if (RT_SETS.block[key] && RT_SETS.block[key].has(f)) return 'blocked';
+  if (RT_SETS.add[key] && RT_SETS.add[key].has(f)) return 'added';
+  if (SETS[key] && SETS[key].has(f)) return 'builtin';
+  if (RT_SETS.learned[key] && RT_SETS.learned[key].has(f)) return 'learned';
+  return null;
+}
+
+export function inDictionary(category, text) {
+  const key = dictKeyOf(category);
+  if (!key) return false;
+  const st = wordStatus(key, text);
+  return st !== null && st !== 'blocked';
+}
+
+export function listInfo() {
+  const out = [];
+  for (const key of Object.keys(RAW)) {
+    if (key === 'names') continue;
+    const cats = CATEGORIES.filter(c => c.dict === key);
+    if (!cats.length) continue;
+    out.push({
+      key,
+      label: cats.map(c => c.id).join(' / '),
+      emoji: cats[0].emoji,
+      builtin: LISTS[key].length,
+      added: (RUNTIME.add[key] || []).length,
+      learned: (RUNTIME.learned[key] || []).length,
+      blocked: (RUNTIME.block[key] || []).length
+    });
+  }
+  return out;
+}
+
+export function runtimeList(key) {
+  return {
+    add: (RUNTIME.add[key] || []).slice(),
+    learned: (RUNTIME.learned[key] || []).slice(),
+    block: (RUNTIME.block[key] || []).slice()
+  };
+}
+
+export function builtinList(key) {
+  return (LISTS[key] || []).slice();
 }
 
 export function pickWord(category, letter) {
-  const cat = CATEGORIES.find(c => c.id === category);
-  if (!cat || !cat.dict) return null;
-  const pool = (LISTS[cat.dict] || []).filter(w => firstLetter(w) === letter);
+  const key = dictKeyOf(category);
+  if (!key) return null;
+  const blocked = RT_SETS.block[key];
+  const pool = (LISTS[key] || [])
+    .concat(RUNTIME.add[key] || [])
+    .filter(w => firstLetter(w) === letter && !(blocked && blocked.has(fold(w))));
   if (!pool.length) return null;
   return pool[Math.floor(Math.random() * pool.length)];
 }

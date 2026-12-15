@@ -28,7 +28,7 @@ export const app = {
   tab: 'play',
   boardKind: 'xp',
   board: null,
-  owner: { stats: null, rooms: [], users: [], query: '' },
+  owner: { stats: null, rooms: [], users: [], query: '', words: null, wordsList: null, wordsCheck: null, wordKey: 'famous', wordsAsked: false, wordsListAsked: '', draftAdd: '', draftCheck: '', draftFilter: '' },
   screen: 'loading',
   go: null,
   prefill: '',

@@ -766,7 +766,8 @@ function viewReview() {
       const iDisputed = e.disputes.includes(me);
       const cls = 'entry ' + e.status + (e.rejected ? ' rejected' : '') + (mine ? ' mine' : '');
       const badges = [];
-      if (e.status === 'ok' && e.dict) badges.push(h('span', { class: 'badge ok' }, '✓ במילון'));
+      if (e.status === 'ok' && e.checking) badges.push(h('span', { class: 'badge dup' }, '⏳ בודק באינטרנט'));
+      else if (e.status === 'ok' && e.dict) badges.push(h('span', { class: 'badge ok', title: e.via ? 'אומת באינטרנט: ' + e.via : '' }, e.online ? '✓ אומת באינטרנט' : '✓ במילון'));
       if (e.status === 'ok' && dups[fold(e.text)] > 1) badges.push(h('span', { class: 'badge dup' }, 'זהה ל-' + (dups[fold(e.text)] - 1)));
       if (e.status === 'badletter') badges.push(h('span', { class: 'badge bad' }, 'לא מתחיל ב-' + st.letter));
       if (e.rejected) badges.push(h('span', { class: 'badge bad' }, 'נפסל'));

@@ -1,4 +1,4 @@
-import { LETTERS, HARD_LETTERS, CATEGORIES, firstLetter, fold, clean, inDictionary, pickWord, hintFor } from './words.js';
+import { LETTERS, HARD_LETTERS, CATEGORIES, firstLetter, fold, clean, inDictionary, pickWord, hintFor, dictKeyOf } from './words.js';
 
 export const MAX_PLAYERS = 12;
 export const MAX_CATEGORIES = 12;
@@ -6,6 +6,7 @@ export const MAX_ANSWER = 40;
 export const SCORE = { unique: 10, shared: 5 };
 export const ITEM_LIMITS = { double: 1, shield: 1, hint: 3 };
 export const BOT_LEVELS = { easy: 0.5, medium: 0.75, hard: 0.95 };
+const CHECK_TIMEOUT = 7000;
 const BOT_NAMES = ['רובי', 'בוטי', 'ננו', 'פיקסל', 'סקיפי', 'זיגי', 'בלינק', 'טורבו', 'ג׳יני', 'מגה', 'לייזר', 'קוסמו'];
 
 export function defaultSettings() {
@@ -63,7 +64,8 @@ function classify(text, letter, category) {
 
 const noHooks = {
   consume: () => true,
-  onFinish: () => ({})
+  onFinish: () => ({}),
+  verify: () => Promise.resolve(null)
 };
 
 export class Host {
@@ -290,6 +292,9 @@ export class Host {
               text: e.text,
               status: e.status,
               dict: e.dict,
+              online: !!e.online,
+              checking: !!e.checking,
+              via: e.online ? e.via || '' : '',
               shield: !!e.shield,
               dbl: this.doubledCat(pid) === cat,
               disputes: e.disputes,
@@ -551,6 +556,7 @@ export class Host {
 
   buildReview() {
     const cats = {};
+    const toCheck = [];
     for (const cat of this.cats) {
       cats[cat] = {};
       for (const pid of this.participants()) {
@@ -558,16 +564,57 @@ export class Host {
         const e = classify(raw, this.letter, cat);
         e.disputes = [];
         e.shield = false;
+        e.online = false;
+        e.checking = false;
+        if (e.status === 'ok' && !e.dict && !this.players[pid].bot && dictKeyOf(cat)) {
+          e.checking = true;
+          toCheck.push({ cat, pid, e });
+        }
         cats[cat][pid] = e;
       }
     }
-    this.review = { cats, ready: this.botIds().filter(id => this.players[id].active) };
-    this.botVotes();
+    const review = { cats, ready: this.botIds().filter(id => this.players[id].active), pending: toCheck.length };
+    this.review = review;
+    if (!toCheck.length) this.botVotes();
     this.phase = 'review';
     this.phaseTotal = this.settings.reviewTime * 1000;
     this.endsAt = this.now() + this.phaseTotal;
     this.broadcast();
-    this.checkAllReady();
+    if (toCheck.length) this.runChecks(review, toCheck);
+    else this.checkAllReady();
+  }
+
+  runChecks(review, list) {
+    let left = list.length;
+    const done = () => {
+      left -= 1;
+      review.pending = left;
+      if (left > 0) return;
+      if (this.review !== review || this.phase !== 'review') return;
+      this.botVotes();
+      this.broadcast();
+      this.checkAllReady();
+    };
+    for (const item of list) {
+      let settled = false;
+      const finish = res => {
+        if (settled) return;
+        settled = true;
+        item.e.checking = false;
+        if (res && res.ok === true && this.review === review) {
+          item.e.dict = true;
+          item.e.online = true;
+          item.e.via = res.label || '';
+        }
+        if (this.review === review && this.phase === 'review') this.scheduleBroadcast();
+        done();
+      };
+      const timer = setTimeout(() => finish(null), CHECK_TIMEOUT);
+      Promise.resolve()
+        .then(() => this.hooks.verify(item.cat, item.e.text))
+        .then(finish, () => finish(null))
+        .finally(() => clearTimeout(timer));
+    }
   }
 
   botVotes() {
@@ -607,6 +654,7 @@ export class Host {
 
   checkAllReady() {
     if (this.phase !== 'review') return;
+    if (this.review && this.review.pending > 0) return;
     const active = this.activeIds();
     if (active.length === 0 || active.every(id => this.review.ready.includes(id))) this.finishReview();
   }
