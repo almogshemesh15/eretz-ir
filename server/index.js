@@ -408,7 +408,7 @@ function createRoom(isPublic) {
       return r;
     }
   };
-  room.host = new Host(code, emit, hooks, { isPublic, allowForceEnd: process.env.ALLOW_FORCE_END === '1' });
+  room.host = new Host(code, emit, hooks, { isPublic, allowForceEnd: process.env.ALLOW_FORCE_END === '1', soloWaitMs: Number(process.env.SOLO_WAIT_MS) || 0 });
   rooms.set(code, room);
   return room;
 }

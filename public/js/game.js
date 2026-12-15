@@ -75,6 +75,7 @@ export class Host {
     this.hooks = Object.assign({}, noHooks, hooks || {});
     this.isPublic = !!(opts && opts.isPublic);
     this.allowForceEnd = !!(opts && opts.allowForceEnd);
+    this.soloWaitMs = (opts && opts.soloWaitMs) > 0 ? opts.soloWaitMs : 20 * 60 * 1000;
     this.locked = this.isPublic;
     this.phase = 'lobby';
     this.hostId = null;
@@ -324,6 +325,7 @@ export class Host {
       remaining: this.endsAt ? Math.max(0, this.endsAt - t) : null,
       phaseTotal: this.phaseTotal,
       autoStart: this.autoStartAt ? Math.max(0, this.autoStartAt - t) : null,
+      searchLeft: this.isPublic && this.phase === 'lobby' && this.soloSince ? Math.max(0, this.soloSince + this.soloWaitMs - t) : null,
       review: this.phase === 'review' ? this.publicReview() : null,
       results: this.phase === 'results' || this.phase === 'final' ? this.lastResult : null,
       history: this.history,
@@ -848,8 +850,10 @@ export class Host {
       } else if (this.autoStartAt && t >= this.autoStartAt) {
         this.startGame();
       } else if (humans === 1 && !this.hasBots()) {
-        if (!this.soloSince) this.soloSince = t;
-        else if (t - this.soloSince > 30000) {
+        if (!this.soloSince) {
+          this.soloSince = t;
+          this.broadcast();
+        } else if (t - this.soloSince > this.soloWaitMs) {
           this.addBot('medium');
           this.addBot('medium');
           this.soloSince = null;

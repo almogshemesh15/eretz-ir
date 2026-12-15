@@ -144,6 +144,7 @@ function resetRoom() {
   app.chatOpen = false;
   app.endLocal = null;
   app.autoLocal = null;
+  app.searchLocal = null;
   app.hints = {};
   app.doubleCat = null;
   app.shieldCat = null;
@@ -353,6 +354,7 @@ function onState(state) {
   app.state = state;
   app.endLocal = state.remaining === null ? null : Date.now() + state.remaining;
   app.autoLocal = state.autoStart === null || state.autoStart === undefined ? null : Date.now() + state.autoStart;
+  app.searchLocal = state.searchLeft === null || state.searchLeft === undefined ? null : Date.now() + state.searchLeft;
   app.me = state.players.find(p => p.id === app.session.selfId) || null;
   if (!app.me) {
     leaveRoom('את/ה לא בחדר יותר', true);
@@ -535,7 +537,7 @@ function viewLobby() {
   const host = isHost();
   const el = h('div', null, topbar(st.isPublic ? 'משחק מהיר 🌍' : 'לובי', true));
   if (st.isPublic) {
-    el.appendChild(h('div', { class: 'card center' }, h('div', { class: 'muted' }, 'משחקים נגד אנשים מכל העולם'), h('div', { class: 'auto-count js-auto-box' }, ''), h('div', { class: 'muted small' }, 'אם לא יצטרף אף אחד תוך חצי דקה, יצטרפו בוטים (40% מהרווח)')));
+    el.appendChild(h('div', { class: 'card center' }, h('div', { class: 'muted' }, 'משחקים נגד אנשים מכל העולם'), h('div', { class: 'auto-count js-auto-box' }, ''), h('div', { class: 'muted small' }, 'ממתינים עד 20 דקות שיצטרפו שחקנים. אם אף אחד לא יצטרף, נתחיל עם בוטים (40% מהרווח)')));
   } else {
     el.appendChild(
       h(
@@ -1078,7 +1080,7 @@ function tickUI() {
   if (st) {
     const left = app.autoLocal ? Math.max(0, Math.ceil((app.autoLocal - Date.now()) / 1000)) : null;
     document.querySelectorAll('.js-auto-box').forEach(el => {
-      el.textContent = left === null ? '🔎 מחפשים שחקנים...' : '🎮 המשחק מתחיל בעוד ' + left + ' שניות';
+      el.textContent = left !== null ? '🎮 המשחק מתחיל בעוד ' + left + ' שניות' : app.searchLocal ? '🔎 מחפשים שחקנים... ' + fmtTime(Math.max(0, app.searchLocal - Date.now())) : '🔎 מחפשים שחקנים...';
     });
   }
   if (!st || app.endLocal === null) return;
