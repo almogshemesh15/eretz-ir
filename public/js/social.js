@@ -52,35 +52,10 @@ function googleButton(clientId, onToken, setMsg) {
   return box;
 }
 
-function appleButton(clientId, onToken, setMsg) {
-  return h(
-    'button',
-    {
-      class: 'apple-btn',
-      type: 'button',
-      onClick: async () => {
-        try {
-          await loadScript('https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/he_IL/appleid.auth.js');
-          window.AppleID.auth.init({ clientId, scope: 'name email', redirectURI: location.origin + '/', usePopup: true });
-          const r = await window.AppleID.auth.signIn();
-          const nm = r.user && r.user.name ? ((r.user.name.firstName || '') + ' ' + (r.user.name.lastName || '')).trim() : '';
-          await submit('apple', r.authorization && r.authorization.id_token, nm, onToken, setMsg);
-        } catch (e) {
-          if (e && e.error === 'popup_closed_by_user') return;
-          setMsg('ההתחברות עם אפל נכשלה, נסו שוב');
-        }
-      }
-    },
-    h('span', { class: 'apple-logo' }, ''),
-    'המשך עם Apple'
-  );
-}
-
 export function socialBlock(onToken, setMsg) {
   const cfg = app.config || {};
   const parts = [];
   if (cfg.googleClientId) parts.push(googleButton(cfg.googleClientId, onToken, setMsg));
-  if (cfg.appleClientId) parts.push(appleButton(cfg.appleClientId, onToken, setMsg));
   if (!parts.length) return null;
   return h('div', { class: 'social-wrap' }, h('div', { class: 'or-line' }, h('span', null, 'או')), h('div', { class: 'social-list' }, parts));
 }

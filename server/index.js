@@ -33,10 +33,8 @@ if (!db.meta.secret) {
 const SECRET = process.env.TOKEN_SECRET || db.meta.secret;
 const OWNER_CODE = process.env.OWNER_CODE || '';
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
-const APPLE_CLIENT_ID = process.env.APPLE_CLIENT_ID || '';
 const PROVIDERS = {
-  google: { jwks: process.env.GOOGLE_JWKS_URL || 'https://www.googleapis.com/oauth2/v3/certs', issuers: ['https://accounts.google.com', 'accounts.google.com'], aud: GOOGLE_CLIENT_ID },
-  apple: { jwks: process.env.APPLE_JWKS_URL || 'https://appleid.apple.com/auth/keys', issuers: ['https://appleid.apple.com'], aud: APPLE_CLIENT_ID }
+  google: { jwks: process.env.GOOGLE_JWKS_URL || 'https://www.googleapis.com/oauth2/v3/certs', issuers: ['https://accounts.google.com', 'accounts.google.com'], aud: GOOGLE_CLIENT_ID }
 };
 const jwksCache = new Map();
 if (!db.meta.announcement) db.meta.announcement = '';
@@ -143,7 +141,7 @@ function cleanDisplayName(v) {
 }
 
 function configPayload() {
-  return { version: VERSION, maintenance: !!db.meta.maintenance, announcement: db.meta.announcement || '', googleClientId: GOOGLE_CLIENT_ID, appleClientId: APPLE_CLIENT_ID };
+  return { version: VERSION, maintenance: !!db.meta.maintenance, announcement: db.meta.announcement || '', googleClientId: GOOGLE_CLIENT_ID };
 }
 
 async function loadJwks(url, force) {
@@ -227,7 +225,7 @@ async function handleRegister(body, ip) {
 
 async function handleSocial(body, ip) {
   if (!socialLimit.take(ip)) return { code: 429, error: 'יותר מדי ניסיונות, נסו שוב בעוד כמה דקות' };
-  const provider = body.provider === 'apple' ? 'apple' : body.provider === 'google' ? 'google' : '';
+  const provider = body.provider === 'google' ? 'google' : '';
   if (!provider) return { code: 400, error: 'שיטת התחברות לא נתמכת' };
   if (!PROVIDERS[provider].aud) return { code: 503, error: 'ההתחברות הזו עדיין לא הופעלה באתר' };
   let claims;

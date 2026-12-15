@@ -4,6 +4,7 @@ import { api } from './net.js';
 import { avatarEl, nameEl, levelPill } from './ui.js';
 import { usersCard, bulkCard, logCard } from './owner-users.js';
 import { socialBlock } from './social.js';
+import { authScene, authHero, authMarquee } from './authscene.js';
 
 const root = document.getElementById('app');
 const OWNER_EMAIL = 'almogshemesh11@gmail.com';
@@ -87,14 +88,15 @@ export function renderAuth(note) {
       if (e.key === 'Enter') go();
     });
   }
+  root.appendChild(authScene());
   root.appendChild(
     h(
       'div',
       { class: 'auth-wrap' },
-      h('div', { class: 'hero' }, h('span', { class: 'globe' }, '🌍'), h('div', { class: 'logo' }, h('span', null, 'ארץ'), h('span', null, 'עיר')), h('p', { class: 'muted' }, 'משחקים עם חברים, צוברים מטבעות ומתקדמים ברמות')),
+      authHero(),
       h(
         'div',
-        { class: 'card' },
+        { class: 'card auth-card' },
         h(
           'div',
           { class: 'tabs two' },
@@ -104,7 +106,8 @@ export function renderAuth(note) {
         h('div', { class: 'form-stack' }, email, mode === 'register' ? name : null, pass, ownerRow, msg, submit),
         socialBlock(finishLogin, text => (msg.textContent = text))
       ),
-      mode === 'register' ? h('div', { class: 'center muted small' }, 'מתחילים עם 100 מטבעות במתנה 🎁') : null
+      mode === 'register' ? h('div', { class: 'center muted small' }, 'מתחילים עם 100 מטבעות במתנה 🎁') : null,
+      authMarquee()
     )
   );
   email.focus();
