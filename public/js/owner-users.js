@@ -1,3 +1,4 @@
+import { miniLoader } from './loader.js';
 import { h, modal, fmtNum } from './util.js';
 import { app } from './state.js';
 import { avatarEl } from './ui.js';
@@ -212,7 +213,7 @@ function detailView(ctx) {
     '→ חזרה לרשימה'
   );
   if (!d || d.email !== o.sel) {
-    wrap.appendChild(h('div', { class: 'card' }, back, h('div', { class: 'muted center', style: { marginTop: '10px' } }, 'טוענים משתמש...')));
+    wrap.appendChild(h('div', { class: 'card' }, back, miniLoader('טוענים משתמש...')));
     return wrap;
   }
   const act = (action, extra) => ctx.send(Object.assign({ type: 'owner', action, email: d.email }, extra));

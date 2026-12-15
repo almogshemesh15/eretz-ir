@@ -3102,3 +3102,288 @@ textarea:focus {
   width: auto;
   margin-top: 14px;
 }
+
+.loader {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 50% 38%, #3b2f8f 0%, #1c1550 55%, #0d0a2b 100%);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  overflow: hidden;
+}
+
+.loader.on {
+  opacity: 1;
+}
+
+.ld-scene {
+  position: relative;
+  width: 100%;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 20px;
+  color: #fff;
+  text-align: center;
+  overflow: hidden;
+}
+
+.big-center > .ld-scene,
+#app > .ld-scene {
+  min-height: 78vh;
+  border-radius: 24px;
+  background: radial-gradient(circle at 50% 38%, #3b2f8f 0%, #1c1550 60%, #0d0a2b 100%);
+}
+
+.ld-floats {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.ld-f {
+  position: absolute;
+  bottom: -40px;
+  left: var(--x);
+  font-size: 1.8rem;
+  opacity: 0;
+  animation: ldRise var(--s) linear var(--w) infinite;
+}
+
+@keyframes ldRise {
+  0% {
+    transform: translateY(0) rotate(0deg) scale(0.8);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.55;
+  }
+  85% {
+    opacity: 0.35;
+  }
+  100% {
+    transform: translateY(-110vh) rotate(40deg) scale(1.15);
+    opacity: 0;
+  }
+}
+
+.ld-stage {
+  position: relative;
+  width: 230px;
+  height: 230px;
+  display: grid;
+  place-items: center;
+}
+
+.ld-core {
+  position: relative;
+  z-index: 2;
+  font-size: 4.2rem;
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(145deg, #6c5ce7, #ff6b81);
+  box-shadow: 0 0 40px rgba(255, 107, 129, 0.55), inset 0 0 20px rgba(255, 255, 255, 0.25);
+  animation: ldPulse 1.6s ease-in-out infinite;
+}
+
+@keyframes ldPulse {
+  50% {
+    transform: scale(1.1);
+  }
+}
+
+.ld-ring {
+  position: absolute;
+  inset: 40px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  animation: ldRing 2.4s ease-out infinite;
+}
+
+.ld-ring.r2 {
+  animation-delay: 1.2s;
+}
+
+@keyframes ldRing {
+  from {
+    transform: scale(0.6);
+    opacity: 0.8;
+  }
+  to {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+
+.ld-orbit {
+  position: absolute;
+  inset: 0;
+  animation: ldSpin 9s linear infinite;
+}
+
+.ld-l {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 40px;
+  height: 40px;
+  margin: -20px 0 0 -20px;
+  display: grid;
+  place-items: center;
+  font-size: 1.35rem;
+  font-weight: 900;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.95);
+  color: #4a3fc0;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+  transform: rotate(var(--a)) translateY(-100px) rotate(calc(var(--a) * -1));
+  animation: ldBob 1.8s ease-in-out var(--d) infinite;
+}
+
+@keyframes ldBob {
+  50% {
+    background: #ffd36b;
+  }
+}
+
+@keyframes ldSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ld-title {
+  font-size: 1.5rem;
+  font-weight: 900;
+  letter-spacing: 0.3px;
+}
+
+.ld-dots i {
+  font-style: normal;
+  animation: ldDot 1.2s infinite;
+}
+
+.ld-dots i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.ld-dots i:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes ldDot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.2;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+
+.ld-sub {
+  opacity: 0.75;
+  font-size: 0.95rem;
+}
+
+.ld-bar {
+  width: min(260px, 70%);
+  height: 8px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+}
+
+.ld-bar i {
+  display: block;
+  height: 100%;
+  width: 40%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #6c5ce7, #ff6b81, #ffb36b);
+  animation: ldBar 1.3s ease-in-out infinite;
+}
+
+@keyframes ldBar {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+.ld-tip {
+  min-height: 2.6em;
+  max-width: 300px;
+  font-size: 0.92rem;
+  opacity: 0.85;
+}
+
+.ld-tip.in {
+  animation: ldTip 0.5s ease;
+}
+
+@keyframes ldTip {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.ld-mini {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 18px;
+  color: var(--muted);
+}
+
+.ld-spin {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 3px solid var(--line);
+  border-top-color: var(--primary);
+  animation: ldSpin 0.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ld-orbit,
+  .ld-ring,
+  .ld-f {
+    animation: none;
+  }
+}
+
+.ld-l b {
+  display: block;
+  font-weight: 900;
+  animation: ldSpinBack 9s linear infinite;
+}
+
+@keyframes ldSpinBack {
+  to {
+    transform: rotate(-360deg);
+  }
+}
+
+.ld-scene > :not(.ld-floats) {
+  position: relative;
+  z-index: 1;
+}
+
+.ld-f {
+  opacity: 0;
+  filter: blur(0.4px);
+}

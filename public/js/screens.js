@@ -5,6 +5,7 @@ import { avatarEl, nameEl, levelPill } from './ui.js';
 import { usersCard, bulkCard, logCard } from './owner-users.js';
 import { socialBlock } from './social.js';
 import { authHero, authMarquee, hubHero } from './authscene.js';
+import { loaderEl, showLoader, miniLoader } from './loader.js';
 
 const root = document.getElementById('app');
 const OWNER_EMAIL = 'almogshemesh11@gmail.com';
@@ -24,15 +25,26 @@ export function stopOwnerPoll() {
   ownerTimer = null;
 }
 
+const LOAD_TEXT = {
+  createRoom: msg => (msg.mode === 'bots' ? ['מכינים את הבוטים', '🤖'] : ['פותחים חדר חדש', '👥']),
+  joinRoom: () => ['מצטרפים לחדר', '🔑'],
+  quickPlay: () => ['מחפשים משחק', '🌍']
+};
+
 function netSend(msg) {
-  if (!app.conn.send(msg)) toast('אין חיבור לשרת, מנסים להתחבר מחדש...', 'warn');
+  if (!app.conn.send(msg)) return toast('אין חיבור לשרת, מנסים להתחבר מחדש...', 'warn');
+  const f = LOAD_TEXT[msg.type];
+  if (f) {
+    const t = f(msg);
+    showLoader(t[0], { emoji: t[1] });
+  }
 }
 
 export function renderLoading(text) {
   stopOwnerPoll();
   app.screen = 'loading';
   clear(root);
-  root.appendChild(h('div', { class: 'big-center' }, h('div', { class: 'letter-big spin' }, '?'), h('h2', null, text || 'טוענים...')));
+  root.appendChild(loaderEl(text || 'טוענים'));
 }
 
 function finishLogin(token) {
@@ -412,7 +424,7 @@ function boardPanel() {
   );
   const list = h('div', { class: 'board' });
   if (!app.board) {
-    list.appendChild(h('div', { class: 'muted center' }, 'טוענים...'));
+    list.appendChild(miniLoader('טוענים...'));
     netSend({ type: 'leaderboard', kind: app.boardKind });
   } else if (!app.board.length) {
     list.appendChild(h('div', { class: 'muted center' }, 'עדיין אין שחקנים בטבלה. תהיו הראשונים!'));
@@ -465,7 +477,7 @@ function wordsCard(o) {
       o.wordsAsked = true;
       netSend({ type: 'owner', action: 'wordsInfo' });
     }
-    return h('div', { class: 'card muted center' }, 'טוענים את מחסן המילים...');
+    return h('div', { class: 'card' }, miniLoader('טוענים את מחסן המילים...'));
   }
   if (!w.lists.some(l => l.key === o.wordKey)) o.wordKey = w.lists[0].key;
   if (!o.wordsList || o.wordsList.key !== o.wordKey) {
@@ -572,7 +584,7 @@ function ownerPanel() {
   const st = o.stats;
   const wrap = h('div', null);
   if (!st) {
-    wrap.appendChild(h('div', { class: 'card muted center' }, 'טוענים נתונים...'));
+    wrap.appendChild(h('div', { class: 'card' }, miniLoader('טוענים נתונים...')));
     netSend({ type: 'owner', action: 'stats' });
     netSend({ type: 'owner', action: 'users', query: o.query, filter: o.filter, sort: o.sort });
     return wrap;

@@ -6,6 +6,7 @@ import { h, clear, store, sfx, isSoundOn, setSound, confetti, toast, floatEmoji,
 import { avatarEl as avatar, nameEl } from './ui.js';
 import { showSplash } from './splash.js';
 import { startAmbient } from './ambient.js';
+import { showLoader, hideLoader } from './loader.js';
 import { renderLoading, renderAuth, renderHub, refreshHub, handleHubMessages, logout, stopOwnerPoll } from './screens.js';
 
 const REACTIONS = ['😂', '🔥', '👏', '🤔', '😱', '❤️', '🙄', '🤮'];
@@ -1301,7 +1302,7 @@ function setupConn() {
     const code = (new URLSearchParams(location.search).get('room') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
     if (code.length === 4 && !app.autoJoined) {
       app.autoJoined = true;
-      conn.send({ type: 'joinRoom', code });
+      if (conn.send({ type: 'joinRoom', code })) showLoader('מצטרפים לחדר', { emoji: '🔑' });
       history.replaceState(null, '', location.pathname);
     }
     if (app.screen !== 'hub') renderHub();
@@ -1318,6 +1319,7 @@ function setupConn() {
     flushAnswers();
   });
   conn.on('room', msg => {
+    if (msg.m && msg.m.type === 'state') hideLoader();
     if (!app.session || app.session.code !== msg.code) {
       if (msg.m.type !== 'state' || !app.user) return;
       resetRoom();
@@ -1327,12 +1329,17 @@ function setupConn() {
     handleMsg(msg.m);
   });
   conn.on('roomClosed', () => leaveRoom('החדר נסגר על ידי מנהל האתר', true));
-  conn.on('err', m => toast(m.text, 'warn'));
+  conn.on('err', m => {
+    hideLoader(true);
+    toast(m.text, 'warn');
+  });
   conn.on('close', () => {
+    hideLoader(true);
     if (app.updating) return;
     if (app.session) document.getElementById('conn-banner').hidden = false;
   });
   conn.on('authFail', () => {
+    hideLoader(true);
     auth.clear();
     resetRoom();
     renderAuth('צריך להתחבר מחדש');
