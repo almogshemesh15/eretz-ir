@@ -3,6 +3,7 @@ import { app, auth } from './state.js';
 import { api } from './net.js';
 import { avatarEl, nameEl, levelPill } from './ui.js';
 import { usersCard, bulkCard, logCard } from './owner-users.js';
+import { socialBlock } from './social.js';
 
 const root = document.getElementById('app');
 const OWNER_EMAIL = 'almogshemesh11@gmail.com';
@@ -31,6 +32,14 @@ export function renderLoading(text) {
   app.screen = 'loading';
   clear(root);
   root.appendChild(h('div', { class: 'big-center' }, h('div', { class: 'letter-big spin' }, '?'), h('h2', null, text || 'טוענים...')));
+}
+
+function finishLogin(token) {
+  auth.set(token);
+  renderLoading('מתחברים...');
+  app.conn.stop();
+  app.conn.retry = 0;
+  app.conn.start();
 }
 
 export function renderAuth(note) {
@@ -68,14 +77,7 @@ export function renderAuth(note) {
       res = { status: 0, error: 'אין חיבור לשרת. נסו שוב בעוד רגע' };
     }
     submit.disabled = false;
-    if (res.status === 200 && res.token) {
-      auth.set(res.token);
-      renderLoading('מתחברים...');
-      app.conn.stop();
-      app.conn.retry = 0;
-      app.conn.start();
-      return;
-    }
+    if (res.status === 200 && res.token) return finishLogin(res.token);
     if (res.needOwnerCode) ownerRow.hidden = false;
     msg.textContent = res.error || 'משהו השתבש, נסו שוב';
   };
@@ -99,7 +101,8 @@ export function renderAuth(note) {
           h('button', { class: 'tab' + (mode === 'login' ? ' on' : ''), onClick: () => ((app.authMode = 'login'), renderAuth()) }, 'התחברות'),
           h('button', { class: 'tab' + (mode === 'register' ? ' on' : ''), onClick: () => ((app.authMode = 'register'), renderAuth()) }, 'הרשמה')
         ),
-        h('div', { class: 'form-stack' }, email, mode === 'register' ? name : null, pass, ownerRow, msg, submit)
+        h('div', { class: 'form-stack' }, email, mode === 'register' ? name : null, pass, ownerRow, msg, submit),
+        socialBlock(finishLogin, text => (msg.textContent = text))
       ),
       mode === 'register' ? h('div', { class: 'center muted small' }, 'מתחילים עם 100 מטבעות במתנה 🎁') : null
     )

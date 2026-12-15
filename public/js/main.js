@@ -4,6 +4,7 @@ import { CATEGORIES, firstLetter, clean, fold } from './words.js';
 import { categoryEmoji, MAX_PLAYERS, MAX_CATEGORIES } from './game.js';
 import { h, clear, store, sfx, isSoundOn, setSound, confetti, toast, floatEmoji, fmtTime, copyText, modal, vibrate } from './util.js';
 import { avatarEl as avatar, nameEl } from './ui.js';
+import { showSplash } from './splash.js';
 import { renderLoading, renderAuth, renderHub, refreshHub, handleHubMessages, logout, stopOwnerPoll } from './screens.js';
 
 const REACTIONS = ['😂', '🔥', '👏', '🤔', '😱', '❤️', '🙄', '🤮'];
@@ -1298,6 +1299,7 @@ setInterval(tickUI, 100);
 applyTheme();
 
 (async function boot() {
+  showSplash();
   renderLoading('טוענים...');
   setupConn();
   const cfg = await loadConfig();

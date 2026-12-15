@@ -1,4 +1,5 @@
 import http from 'node:http';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +32,13 @@ if (!db.meta.secret) {
 }
 const SECRET = process.env.TOKEN_SECRET || db.meta.secret;
 const OWNER_CODE = process.env.OWNER_CODE || '';
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
+const APPLE_CLIENT_ID = process.env.APPLE_CLIENT_ID || '';
+const PROVIDERS = {
+  google: { jwks: process.env.GOOGLE_JWKS_URL || 'https://www.googleapis.com/oauth2/v3/certs', issuers: ['https://accounts.google.com', 'accounts.google.com'], aud: GOOGLE_CLIENT_ID },
+  apple: { jwks: process.env.APPLE_JWKS_URL || 'https://appleid.apple.com/auth/keys', issuers: ['https://appleid.apple.com'], aud: APPLE_CLIENT_ID }
+};
+const jwksCache = new Map();
 if (!db.meta.announcement) db.meta.announcement = '';
 if (db.meta.maintenance === undefined) db.meta.maintenance = false;
 
@@ -49,9 +57,11 @@ for (const u of Object.values(db.users)) {
 
 const loginLimit = new RateLimiter(8, 10 * 60 * 1000);
 const registerLimit = new RateLimiter(6, 60 * 60 * 1000);
+const socialLimit = new RateLimiter(30, 10 * 60 * 1000);
 setInterval(() => {
   loginLimit.sweep();
   registerLimit.sweep();
+  socialLimit.sweep();
 }, 600000).unref();
 
 const sessions = new Map();
@@ -133,7 +143,55 @@ function cleanDisplayName(v) {
 }
 
 function configPayload() {
-  return { version: VERSION, maintenance: !!db.meta.maintenance, announcement: db.meta.announcement || '' };
+  return { version: VERSION, maintenance: !!db.meta.maintenance, announcement: db.meta.announcement || '', googleClientId: GOOGLE_CLIENT_ID, appleClientId: APPLE_CLIENT_ID };
+}
+
+async function loadJwks(url, force) {
+  const cached = jwksCache.get(url);
+  if (cached && !force && Date.now() - cached.at < 3600000) return cached.keys;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 6000);
+  try {
+    const r = await fetch(url, { signal: ctl.signal });
+    if (!r.ok) throw new Error('jwks ' + r.status);
+    const j = await r.json();
+    const keys = Array.isArray(j.keys) ? j.keys : [];
+    jwksCache.set(url, { at: Date.now(), keys });
+    return keys;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function verifyIdToken(provider, idToken) {
+  const cfg = PROVIDERS[provider];
+  if (!cfg || !cfg.aud) return null;
+  const parts = String(idToken || '').split('.');
+  if (parts.length !== 3) return null;
+  let header;
+  let payload;
+  try {
+    header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+    payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+  } catch (e) {
+    return null;
+  }
+  if (!header || header.alg !== 'RS256' || !payload) return null;
+  let jwk = (await loadJwks(cfg.jwks)).find(k => k.kid === header.kid);
+  if (!jwk) jwk = (await loadJwks(cfg.jwks, true)).find(k => k.kid === header.kid);
+  if (!jwk) return null;
+  let valid = false;
+  try {
+    valid = crypto.verify('RSA-SHA256', Buffer.from(parts[0] + '.' + parts[1]), crypto.createPublicKey({ key: jwk, format: 'jwk' }), Buffer.from(parts[2], 'base64url'));
+  } catch (e) {
+    return null;
+  }
+  if (!valid) return null;
+  if (!cfg.issuers.includes(payload.iss)) return null;
+  const aud = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+  if (!aud.includes(cfg.aud)) return null;
+  if (!payload.exp || payload.exp * 1000 < Date.now()) return null;
+  return payload;
 }
 
 function issueToken(u) {
@@ -165,6 +223,40 @@ async function handleRegister(body, ip) {
   usersByUid.set(u.uid, u);
   store.touch();
   return { code: 200, token: issueToken(u) };
+}
+
+async function handleSocial(body, ip) {
+  if (!socialLimit.take(ip)) return { code: 429, error: 'יותר מדי ניסיונות, נסו שוב בעוד כמה דקות' };
+  const provider = body.provider === 'apple' ? 'apple' : body.provider === 'google' ? 'google' : '';
+  if (!provider) return { code: 400, error: 'שיטת התחברות לא נתמכת' };
+  if (!PROVIDERS[provider].aud) return { code: 503, error: 'ההתחברות הזו עדיין לא הופעלה באתר' };
+  let claims;
+  try {
+    claims = await verifyIdToken(provider, body.idToken);
+  } catch (e) {
+    return { code: 502, error: 'לא הצלחנו לאמת את ההתחברות, נסו שוב' };
+  }
+  if (!claims) return { code: 401, error: 'ההתחברות נכשלה, נסו שוב' };
+  const email = cleanEmail(claims.email);
+  const verified = claims.email_verified === true || claims.email_verified === 'true';
+  if (!validEmail(email) || !verified) return { code: 403, error: 'האימייל בחשבון לא מאומת' };
+  let u = db.users[email];
+  let isNew = false;
+  if (u) {
+    if (banActive(u)) return { code: 403, error: 'החשבון נחסם' + (u.banReason ? ': ' + u.banReason : '') };
+  } else {
+    let name = cleanDisplayName(claims.name || body.name);
+    if (name.length < 2) name = cleanDisplayName(email.split('@')[0]);
+    if (name.length < 2) name = 'שחקן';
+    u = eco.normalizeUser({ uid: randomId(6), email, name, hash: await hashPassword(randomId(24)), pv: 0, created: Date.now(), lastSeen: Date.now(), banned: false, providers: [] });
+    db.users[email] = u;
+    usersByUid.set(u.uid, u);
+    isNew = true;
+  }
+  if (!Array.isArray(u.providers)) u.providers = [];
+  if (!u.providers.includes(provider)) u.providers.push(provider);
+  store.touch();
+  return { code: 200, token: issueToken(u), isNew };
 }
 
 async function handleLogin(body, ip) {
@@ -221,6 +313,10 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/config') return json(res, 200, configPayload());
     if (url.pathname === '/api/register' && req.method === 'POST') {
       const out = await handleRegister(await readBody(req), clientIp(req));
+      return json(res, out.code, out);
+    }
+    if (url.pathname === '/api/social' && req.method === 'POST') {
+      const out = await handleSocial(await readBody(req), clientIp(req));
       return json(res, out.code, out);
     }
     if (url.pathname === '/api/login' && req.method === 'POST') {
@@ -469,6 +565,7 @@ function ownerUserDetail(u) {
     stats: u.stats,
     ach: u.ach,
     banReason: u.banReason || '',
+    providers: Array.isArray(u.providers) ? u.providers : [],
     note: u.note || ''
   });
 }
