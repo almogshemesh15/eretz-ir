@@ -7,12 +7,12 @@ const RULES = {
   plants: { classes: ['Q756', 'Q764', 'Q3314483', 'Q11004', 'Q506', 'Q10884', 'Q11009'], taxon: true },
   boys: { classes: ['Q12308941', 'Q3409032'] },
   girls: { classes: ['Q11879590', 'Q3409032'] },
-  jobs: { classes: ['Q28640', 'Q12737077'] },
-  food: { classes: ['Q2095', 'Q746549', 'Q40050', 'Q3314483', 'Q11004', 'Q11009'] },
-  clothes: { classes: ['Q11460'] },
-  vehicles: { classes: ['Q42889'] },
+  jobs: { classes: ['Q28640', 'Q12737077'], soft: true },
+  food: { classes: ['Q2095', 'Q746549', 'Q40050', 'Q3314483', 'Q11004', 'Q11009'], soft: true },
+  clothes: { classes: ['Q11460'], soft: true },
+  vehicles: { classes: ['Q42889'], soft: true },
   colors: { classes: ['Q1075'] },
-  objects: { classes: ['Q8205328', 'Q7946', 'Q8063', 'Q11344', 'Q8502', 'Q4022', 'Q23397', 'Q165', 'Q34379', 'Q14745', 'Q39546'] },
+  objects: { classes: ['Q8205328', 'Q7946', 'Q8063', 'Q11344', 'Q8502', 'Q4022', 'Q23397', 'Q165', 'Q34379', 'Q14745', 'Q39546'], soft: true },
   famous: { classes: ['Q5', 'Q95074', 'Q215380'], minLinks: 1 },
   movies: { classes: ['Q11424', 'Q5398426', 'Q15416'] },
   singers: { classes: ['Q215380'], occupations: ['Q177220', 'Q639669'] },
@@ -90,7 +90,7 @@ export function createVerifier(opts) {
     const sRes = await getJson(sUrl);
     const found = Array.isArray(sRes && sRes.search) ? sRes.search : [];
     const exact = found.filter(x => x && /^Q\d+$/.test(x.id) && (fold(x.label || '') === fq || fold((x.match && x.match.text) || '') === fq));
-    if (!exact.length) return { ok: false, reason: 'no-entity' };
+    if (!exact.length) return rule.soft ? { ok: null, reason: 'soft' } : { ok: false, reason: 'no-entity' };
     const ids = exact.slice(0, 20).map(x => x.id);
     const parts = ['main'];
     if (rule.taxon || rule.occupations) parts.push('extra');
@@ -102,7 +102,7 @@ export function createVerifier(opts) {
       rows = (rRes && rRes.results && rRes.results.bindings) || [];
       if (rows.length) break;
     }
-    if (!rows.length) return { ok: false, reason: 'wrong-category' };
+    if (!rows.length) return rule.soft ? { ok: null, reason: 'soft' } : { ok: false, reason: 'wrong-category' };
     const qid = String(rows[0].item.value).split('/').pop();
     const hit = exact.find(x => x.id === qid) || exact[0];
     return { ok: true, qid, label: hit.label || q, description: hit.description || '' };
@@ -163,6 +163,8 @@ export function createVerifier(opts) {
           remember(ck, r);
         } else if (r.ok === false) {
           stats.notFound += 1;
+          remember(ck, r);
+        } else if (r.reason === 'soft') {
           remember(ck, r);
         }
         return r;

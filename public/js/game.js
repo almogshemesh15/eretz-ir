@@ -99,6 +99,7 @@ export class Host {
     this.usedLetters = [];
     this.creatorId = null;
     this.letterVotes = [];
+    this.doneVotes = [];
     this.rerollsUsed = 0;
     this.playStart = 0;
     this.cats = [];
@@ -354,6 +355,8 @@ export class Host {
       rerollVotes: this.letterVotes,
       rerollOpen: this.rerollOpen(),
       rerollLeft: this.rerollsLeft(),
+      doneIds: this.phase === 'playing' ? this.doneVotes : [],
+      doneNeed: this.phase === 'playing' ? this.voters().length : 0,
       remaining: this.endsAt ? Math.max(0, this.endsAt - t) : null,
       phaseTotal: this.phaseTotal,
       autoStart: this.autoStartAt ? Math.max(0, this.autoStartAt - t) : null,
@@ -393,6 +396,9 @@ export class Host {
         break;
       case 'rerollLetter':
         this.onReroll(pid, msg);
+        break;
+      case 'done':
+        this.onDone(pid, msg);
         break;
       case 'addBot':
         if (isHost && this.phase === 'lobby' && !this.isPublic && this.order.length < this.settings.maxPlayers) this.addBot(msg.level);
@@ -558,6 +564,30 @@ export class Host {
     else this.broadcast();
   }
 
+  doneCount() {
+    const voters = this.voters();
+    return { have: this.doneVotes.filter(x => voters.includes(x)).length, need: voters.length };
+  }
+
+  onDone(pid, msg) {
+    if (this.phase !== 'playing') return;
+    const p = this.players[pid];
+    if (!p || p.bot || !p.active) return;
+    const on = msg.on !== false;
+    const has = this.doneVotes.includes(pid);
+    if (on && !has) this.doneVotes.push(pid);
+    else if (!on && has) this.doneVotes = this.doneVotes.filter(x => x !== pid);
+    else return;
+    this.checkAllDone();
+    if (this.phase === 'playing') this.broadcast();
+  }
+
+  checkAllDone() {
+    if (this.phase !== 'playing') return;
+    const { have, need } = this.doneCount();
+    if (need > 0 && have >= need) this.endRound();
+  }
+
   rerollLetter() {
     const old = this.letter;
     let next = this.pickLetter();
@@ -569,6 +599,7 @@ export class Host {
     this.letter = next;
     this.rerollsUsed += 1;
     this.letterVotes = [];
+    this.doneVotes = [];
     this.answers = {};
     this.used = {};
     this.clearBotTimers();
@@ -583,6 +614,7 @@ export class Host {
     this.round += 1;
     this.letter = this.pickLetter();
     this.letterVotes = [];
+    this.doneVotes = [];
     this.rerollsUsed = 0;
     this.cats = this.settings.categories.slice();
     this.answers = {};
@@ -924,6 +956,8 @@ export class Host {
       this.broadcast();
     } else if (this.phase === 'playing' && t >= this.endsAt) {
       this.endRound();
+    } else if (this.phase === 'playing') {
+      this.checkAllDone();
     } else if (this.phase === 'collecting' && t >= this.endsAt) {
       this.buildReview();
     } else if (this.phase === 'review' && t >= this.endsAt) {

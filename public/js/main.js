@@ -256,6 +256,33 @@ function toggleRow(label, desc, value, editable, onChange) {
   );
 }
 
+function doneBox() {
+  const st = app.state;
+  const box = h('div', { id: 'done-box' });
+  if (st.phase !== 'playing' || !app.me || !app.me.active) return box;
+  const me = app.session.selfId;
+  const ids = st.doneIds || [];
+  const mine = ids.includes(me);
+  const have = ids.length;
+  const need = st.doneNeed || 0;
+  box.appendChild(
+    h(
+      'button',
+      {
+        class: 'btn done-btn' + (mine ? ' on' : ''),
+        onClick: () => {
+          sfx.click();
+          flushAnswers();
+          app.session.send({ type: 'done', on: !mine });
+        }
+      },
+      (mine ? '↩️ ביטול סיום' : '✅ סיימתי') + ' (' + Math.min(have, need) + '/' + need + ')'
+    )
+  );
+  if (mine && need > have) box.appendChild(h('div', { class: 'muted small center', style: { marginTop: '6px' } }, 'מחכים לשאר השחקנים, או לסוף הטיימר'));
+  return box;
+}
+
 function rerollBox() {
   const st = app.state;
   const box = h('div', { id: 'reroll-box' });
@@ -709,6 +736,7 @@ function viewPlaying() {
   el.appendChild(h('div', { class: 'float-timer', id: 'float-timer' }, h('div', { class: 'ft-letter' }, st.letter), h('div', { class: 'timer-num js-timer' }, fmtTime(st.remaining || 0)), h('div', { class: 'bar' }, h('i', { class: 'js-bar' }))));
   const banner = h('div', { id: 'stop-banner' });
   el.appendChild(banner);
+  const doneSlot = h('div', { id: 'done-slot' }, doneBox());
   const rerollSlot = h('div', { id: 'reroll-slot' }, rerollBox());
   el.appendChild(rerollSlot);
   const players = h('div', { id: 'mini-box' }, miniPlayers());
@@ -761,7 +789,8 @@ function viewPlaying() {
       form.appendChild(h('div', { class: 'field' }, h('div', { class: 'cat' }, h('em', null, categoryEmoji(cat)), cat), h('div', { class: 'grow' }, input, hintBox), h('div', { class: 'pw-col' }, hintBtn, dblBtn)));
     });
     el.appendChild(form);
-    el.appendChild(h('div', { class: 'muted small center', style: { margin: '6px 0 14px' } }, 'הסיבוב נגמר כשהטיימר מגיע לאפס, אפשר לשפר תשובות עד אז'));
+    el.appendChild(doneSlot);
+    el.appendChild(h('div', { class: 'muted small center', style: { margin: '6px 0 14px' } }, 'הסיבוב נגמר כשהטיימר מגיע לאפס או כשכולם מסמנים סיימתי'));
   }
   const refreshInputs = () => {
     for (const cat of st.cats) {
@@ -792,6 +821,10 @@ function viewPlaying() {
     if (changed('reroll', [s.rerollOpen, s.rerollVotes, s.players.length])) {
       clear(rerollSlot);
       rerollSlot.appendChild(rerollBox());
+    }
+    if (changed('done', [s.phase, s.doneIds, s.doneNeed])) {
+      clear(doneSlot);
+      doneSlot.appendChild(doneBox());
     }
     refreshInputs();
     if (!active) return;
