@@ -19,7 +19,8 @@ export function defaultSettings() {
     hardLetters: true,
     maxPlayers: MAX_PLAYERS,
     rerollCount: 1,
-    autoReject: true
+    autoReject: true,
+    spectators: true
   };
 }
 
@@ -35,6 +36,7 @@ export function sanitizeSettings(input, current, minPlayers) {
   s.rerollCount = num(input.rerollCount, [0, 1, 2, 3, 5], current.rerollCount === undefined ? 1 : current.rerollCount);
   delete s.letterReroll;
   s.autoReject = input.autoReject === undefined ? current.autoReject !== false : !!input.autoReject;
+  s.spectators = input.spectators === undefined ? current.spectators !== false : !!input.spectators;
   const wantMax = Number(input.maxPlayers === undefined ? current.maxPlayers : input.maxPlayers);
   const floor = Math.max(2, Number(minPlayers) || 0);
   const okMax = PLAYER_CHOICES.filter(x => x >= floor);
@@ -74,6 +76,8 @@ function classify(text, letter, category) {
   return { text: t, norm: fold(t), status: 'ok', dict: inDictionary(category, t) };
 }
 
+const MAX_SPECTATORS = 20;
+
 const noHooks = {
   consume: () => true,
   onFinish: () => ({}),
@@ -94,6 +98,8 @@ export class Host {
     this.settings = defaultSettings();
     this.players = {};
     this.order = [];
+    this.spectators = {};
+    this.specOrder = [];
     this.round = 0;
     this.letter = '';
     this.usedLetters = [];
@@ -153,6 +159,75 @@ export class Host {
     return this.botIds().length > 0;
   }
 
+  allowsSpectators() {
+    return !this.isPublic && this.settings.spectators !== false;
+  }
+
+  isMember(id) {
+    return !!this.players[id] || !!this.spectators[id];
+  }
+
+  addSpectator(id, profile) {
+    if (this.players[id]) return { ok: false, code: 'player' };
+    const existing = this.spectators[id];
+    if (existing) {
+      existing.connected = true;
+      existing.lastSeen = this.now();
+      this.updateProfile(id, profile, true);
+      this.broadcast();
+      return { ok: true, rejoined: true };
+    }
+    if (!this.allowsSpectators()) return { ok: false, code: 'nospec' };
+    if (this.specOrder.length >= MAX_SPECTATORS) return { ok: false, code: 'specfull' };
+    const sp = {
+      id,
+      name: cleanName(profile && profile.name),
+      emoji: (profile && profile.emoji) || '🙂',
+      level: (profile && profile.level) || 1,
+      frame: (profile && profile.frame) || '',
+      fx: (profile && profile.fx) || '',
+      title: (profile && profile.title) || '',
+      connected: true,
+      lastSeen: this.now()
+    };
+    this.spectators[id] = sp;
+    this.specOrder.push(id);
+    this.send(null, { type: 'toast', text: '👀 ' + sp.emoji + ' ' + sp.name + ' צופה בחדר' });
+    this.broadcast();
+    return { ok: true };
+  }
+
+  removeSpectator(id, silent) {
+    const sp = this.spectators[id];
+    if (!sp) return;
+    delete this.spectators[id];
+    this.specOrder = this.specOrder.filter(x => x !== id);
+    if (!silent) this.broadcast();
+  }
+
+  becomePlayer(id) {
+    const sp = this.spectators[id];
+    if (!sp) return;
+    const res = this.addPlayer(id, sp);
+    if (res.ok) {
+      this.removeSpectator(id, true);
+      this.broadcast();
+    } else this.send(id, { type: 'notice', text: 'החדר מלא, אי אפשר להצטרף כשחקן' });
+  }
+
+  handleSpectator(pid, sp, msg) {
+    sp.lastSeen = this.now();
+    if (msg.type === 'becomePlayer') return this.becomePlayer(pid);
+    if (msg.type === 'chat') {
+      const text = String(msg.text || '').trim().slice(0, 200);
+      if (!text) return;
+      const entry = { from: pid, name: '👀 ' + sp.name, emoji: sp.emoji, text, ts: this.now() };
+      this.chatLog.push(entry);
+      if (this.chatLog.length > 60) this.chatLog.shift();
+      this.send(null, { type: 'chat', entry });
+    }
+  }
+
   send(pid, msg) {
     this.emit(pid, msg);
   }
@@ -203,7 +278,7 @@ export class Host {
   }
 
   updateProfile(id, profile, silent) {
-    const p = this.players[id];
+    const p = this.players[id] || this.spectators[id];
     if (!p || !profile) return;
     p.name = cleanName(profile.name);
     p.emoji = profile.emoji || p.emoji;
@@ -222,6 +297,14 @@ export class Host {
   }
 
   setConnected(id, connected) {
+    const sp = this.spectators[id];
+    if (sp) {
+      if (sp.connected === connected) return;
+      sp.connected = connected;
+      sp.lastSeen = this.now();
+      this.broadcast();
+      return;
+    }
     const p = this.players[id];
     if (!p || p.bot) return;
     if (p.connected === connected) return;
@@ -270,6 +353,13 @@ export class Host {
       this.pending = null;
     }
     this.emit(null, { type: 'state', state: this.publicState() });
+  }
+
+  publicSpectators() {
+    return this.specOrder.map(id => {
+      const s = this.spectators[id];
+      return { id, name: s.name, emoji: s.emoji, level: s.level, frame: s.frame, fx: s.fx, title: s.title, connected: s.connected };
+    });
   }
 
   filledCount(id) {
@@ -324,6 +414,7 @@ export class Host {
               online: !!e.online,
               checking: !!e.checking,
               autoBad: !!e.autoBad,
+              approved: !!e.approved,
               via: e.online ? e.via || '' : '',
               shield: !!e.shield,
               dbl: this.doubledCat(pid) === cat,
@@ -351,6 +442,8 @@ export class Host {
       letter: this.letter,
       cats: this.cats,
       players: this.publicPlayers(),
+      spectators: this.publicSpectators(),
+      allowSpectators: this.allowsSpectators(),
       maxPlayers: this.isPublic ? MAX_PLAYERS : this.settings.maxPlayers,
       rerollVotes: this.letterVotes,
       rerollOpen: this.rerollOpen(),
@@ -371,6 +464,7 @@ export class Host {
 
   isRejected(entry, ownerId, voters) {
     if (entry.status !== 'ok') return false;
+    if (entry.approved) return false;
     if (entry.autoBad) return true;
     if (entry.shield) return false;
     const eligible = voters.filter(v => v !== ownerId).length;
@@ -381,8 +475,11 @@ export class Host {
   }
 
   handle(pid, msg) {
+    if (!msg || typeof msg.type !== 'string') return;
+    const spec = this.spectators[pid];
+    if (spec && !this.players[pid]) return this.handleSpectator(pid, spec, msg);
     const p = this.players[pid];
-    if (!p || !msg || typeof msg.type !== 'string') return;
+    if (!p) return;
     p.lastSeen = this.now();
     const isHost = pid === this.hostId;
     switch (msg.type) {
@@ -421,6 +518,9 @@ export class Host {
       case 'vote':
         this.onVote(pid, msg);
         break;
+      case 'approve':
+        if (isHost) this.onApprove(msg);
+        break;
       case 'ready':
         this.onReady(pid, msg);
         break;
@@ -437,7 +537,10 @@ export class Host {
         if (isHost && this.phase === 'final') this.backToLobby();
         break;
       case 'kick':
-        if (isHost && msg.target && msg.target !== pid && this.players[msg.target] && !this.players[msg.target].bot) {
+        if (isHost && msg.target && this.spectators[msg.target]) {
+          this.send(msg.target, { type: 'kicked' });
+          this.removeSpectator(msg.target);
+        } else if (isHost && msg.target && msg.target !== pid && this.players[msg.target] && !this.players[msg.target].bot) {
           this.send(msg.target, { type: 'kicked' });
           this.removePlayer(msg.target);
         }
@@ -460,6 +563,7 @@ export class Host {
   }
 
   leave(pid) {
+    if (this.spectators[pid] && !this.players[pid]) return this.removeSpectator(pid);
     if (!this.players[pid]) return;
     if (this.phase === 'lobby' || this.phase === 'final') this.removePlayer(pid);
     else this.setConnected(pid, false);
@@ -771,6 +875,17 @@ export class Host {
     this.scheduleBroadcast();
   }
 
+  onApprove(msg) {
+    if (this.phase !== 'review' || !this.review) return;
+    const row = this.review.cats[msg.cat];
+    const e = row && row[msg.target];
+    if (!e || e.status !== 'ok') return;
+    if (msg.on === false) e.approved = false;
+    else if (e.autoBad) e.approved = true;
+    else return;
+    this.broadcast();
+  }
+
   onReady(pid, msg) {
     if (this.phase !== 'review' || !this.players[pid].active) return;
     const idx = this.review.ready.indexOf(pid);
@@ -818,7 +933,7 @@ export class Host {
           pts = SCORE.shared;
         }
         if (dbl && pts > 0) pts *= 2;
-        detail[x.pid][cat] = { text: x.e.text, pts, kind, dict: x.e.dict, dbl: dbl && pts > 0, shield: x.e.shield, auto: !!x.e.autoBad };
+        detail[x.pid][cat] = { text: x.e.text, pts, kind, dict: x.e.dict, dbl: dbl && pts > 0, shield: x.e.shield, auto: !!x.e.autoBad && !x.e.approved };
         roundScore[x.pid] += pts;
         const st = this.players[x.pid].stats;
         if (pts > 0) st.valid += 1;
@@ -962,6 +1077,10 @@ export class Host {
       this.buildReview();
     } else if (this.phase === 'review' && t >= this.endsAt) {
       this.finishReview();
+    }
+    for (const id of this.specOrder.slice()) {
+      const sp = this.spectators[id];
+      if (sp && !sp.connected && t - sp.lastSeen > 30000) this.removeSpectator(id);
     }
     if (this.phase === 'lobby' || this.phase === 'final') {
       for (const id of this.humanIds()) {

@@ -142,6 +142,9 @@ export function newUserFields() {
     daily: { last: '', streak: 0 },
     earned: { date: '', coins: 0 },
     quests: { date: '', list: [] },
+    friends: [],
+    reqIn: [],
+    reqOut: [],
     ach: [],
     stats: newStats()
   };

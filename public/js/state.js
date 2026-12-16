@@ -5,6 +5,7 @@ export const app = {
   user: null,
   shop: null,
   freeAvatars: [],
+  friends: null,
   config: { version: '', maintenance: false, announcement: '' },
   loadedVersion: '',
   updating: false,

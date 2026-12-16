@@ -12,6 +12,7 @@ import { dictKeyOf } from '../public/js/words.js';
 import { createWordbank } from './wordbank.js';
 import { createVerifier } from './verify.js';
 import { createReports } from './reports.js';
+import { createFriends } from './friends.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(here, '..', 'public');
@@ -58,10 +59,15 @@ for (const u of Object.values(db.users)) {
 const loginLimit = new RateLimiter(8, 10 * 60 * 1000);
 const registerLimit = new RateLimiter(6, 60 * 60 * 1000);
 const socialLimit = new RateLimiter(30, 10 * 60 * 1000);
+const friendLimit = new RateLimiter(20, 10 * 60 * 1000);
+const inviteSeen = new Map();
 setInterval(() => {
   loginLimit.sweep();
   registerLimit.sweep();
   socialLimit.sweep();
+  friendLimit.sweep();
+  const cut = Date.now() - 60000;
+  for (const [k, t] of inviteSeen) if (t < cut) inviteSeen.delete(k);
 }, 600000).unref();
 
 const sessions = new Map();
@@ -344,6 +350,47 @@ function sendUser(uid, msg) {
   if (s) sendWs(s.ws, msg);
 }
 
+function presenceOf(uid) {
+  const s = sessions.get(uid);
+  const online = !!(s && s.ws.readyState === 1);
+  const code = roomOf.get(uid);
+  const room = online && code ? rooms.get(code) : null;
+  let info = null;
+  if (room) {
+    const hh = room.host;
+    info = { code, phase: hh.phase, isPublic: hh.isPublic, players: hh.order.length, max: hh.isPublic ? 12 : hh.settings.maxPlayers, spectating: !!hh.spectators[uid], canSpectate: hh.allowsSpectators() };
+  }
+  return { online, room: info };
+}
+
+const friends = createFriends({
+  usersByUid,
+  store,
+  presence: presenceOf,
+  push: (uid, event) => {
+    const t = usersByUid.get(uid);
+    if (t) sendUser(uid, { type: 'friends', ...friends.list(t), event: event || null });
+  }
+});
+
+const presenceTimers = new Map();
+function notifyFriendsOf(uid) {
+  if (presenceTimers.has(uid)) return;
+  presenceTimers.set(
+    uid,
+    setTimeout(() => {
+      presenceTimers.delete(uid);
+      const u = usersByUid.get(uid);
+      if (!u) return;
+      friends.ensure(u);
+      for (const fid of u.friends) {
+        const t = usersByUid.get(fid);
+        if (t && sessions.has(fid)) sendUser(fid, { type: 'friends', ...friends.list(t), event: null });
+      }
+    }, 800)
+  );
+}
+
 function pushMe(u) {
   sendUser(u.uid, { type: 'me', me: eco.publicUser(u) });
 }
@@ -416,6 +463,7 @@ function createRoom(isPublic) {
 }
 
 function destroyRoom(room) {
+  for (const uid of room.members) if (room.host.spectators[uid] && !room.host.players[uid]) sendUser(uid, { type: 'left' });
   room.host.destroy();
   rooms.delete(room.code);
   for (const uid of room.members) roomOf.delete(uid);
@@ -431,17 +479,36 @@ function leaveCurrent(uid) {
   room.host.leave(uid);
   if (room.host.phase !== 'lobby' && room.host.phase !== 'final') room.host.removePlayer(uid);
   if (!room.host.humanIds().length) destroyRoom(room);
+  notifyFriendsOf(uid);
 }
 
-function joinRoom(u, room) {
-  const res = room.host.addPlayer(u.uid, eco.profileOf(u));
+function joinRoom(u, room, spectate) {
+  const hh = room.host;
+  const asSpec = !hh.players[u.uid] && (!!spectate || !!hh.spectators[u.uid]);
+  const res = asSpec ? hh.addSpectator(u.uid, eco.profileOf(u)) : hh.addPlayer(u.uid, eco.profileOf(u));
   if (!res.ok) return res;
   room.members.add(u.uid);
   room.emptySince = null;
   roomOf.set(u.uid, room.code);
   sendUser(u.uid, { type: 'joined', code: room.code });
-  room.host.broadcast();
+  hh.broadcast();
+  notifyFriendsOf(u.uid);
   return res;
+}
+
+function joinError(res) {
+  if (res.code === 'nospec') return 'המארח לא אפשר צפייה בחדר הזה';
+  if (res.code === 'specfull') return 'יש יותר מדי צופים בחדר';
+  return 'החדר מלא. אפשר להצטרף כצופה';
+}
+
+function enterRoom(u, code, spectate) {
+  const room = rooms.get(code);
+  if (!room) return err(u.uid, 'החדר לא נמצא. בדקו את הקוד');
+  if (roomOf.get(u.uid) === code) return joinRoom(u, room, spectate);
+  leaveCurrent(u.uid);
+  const res = joinRoom(u, room, spectate);
+  if (!res.ok) err(u.uid, joinError(res));
 }
 
 function findPublicRoom() {
@@ -937,13 +1004,44 @@ async function handleMessage(u, ws, msg) {
     }
     case 'joinRoom': {
       const code = String(msg.code || '').toUpperCase().trim();
-      const room = rooms.get(code);
-      if (!room) return err(u.uid, 'החדר לא נמצא. בדקו את הקוד');
-      if (roomOf.get(u.uid) === code) return joinRoom(u, room);
-      leaveCurrent(u.uid);
-      const res = joinRoom(u, room);
-      if (!res.ok) err(u.uid, 'החדר מלא');
-      return;
+      return enterRoom(u, code, !!msg.spectate);
+    }
+    case 'friends':
+      return sendUser(u.uid, { type: 'friends', ...friends.list(u), event: null });
+    case 'friendRequest': {
+      if (!friendLimit.take(u.uid)) return sendUser(u.uid, { type: 'friendResult', ok: false, text: 'יותר מדי בקשות, נסו שוב בעוד כמה דקות' });
+      return sendUser(u.uid, { type: 'friendResult', ...friends.request(u, msg.code) });
+    }
+    case 'friendAccept':
+      return sendUser(u.uid, { type: 'friendResult', ...friends.accept(u, String(msg.uid || '')) });
+    case 'friendDecline':
+      return sendUser(u.uid, { type: 'friendResult', ...friends.decline(u, String(msg.uid || '')) });
+    case 'friendCancel':
+      return sendUser(u.uid, { type: 'friendResult', ...friends.cancel(u, String(msg.uid || '')) });
+    case 'friendRemove':
+      return sendUser(u.uid, { type: 'friendResult', ...friends.remove(u, String(msg.uid || '')) });
+    case 'friendInvite': {
+      const code = roomOf.get(u.uid);
+      const room = code && rooms.get(code);
+      if (!room) return err(u.uid, 'צריך להיות בחדר כדי להזמין');
+      if (room.host.isPublic) return err(u.uid, 'אי אפשר להזמין למשחק מהיר');
+      const tuid = String(msg.uid || '');
+      const t = usersByUid.get(tuid);
+      if (!t || !friends.areFriends(u, tuid)) return err(u.uid, 'אפשר להזמין רק חברים');
+      if (!presenceOf(tuid).online) return err(u.uid, t.name + ' לא מחובר/ת עכשיו');
+      if (room.host.isMember(tuid)) return err(u.uid, t.name + ' כבר בחדר');
+      const key = u.uid + '>' + tuid;
+      if (Date.now() - (inviteSeen.get(key) || 0) < 15000) return err(u.uid, 'כבר הזמנת את ' + t.name + ' ממש עכשיו');
+      inviteSeen.set(key, Date.now());
+      sendUser(tuid, { type: 'invite', from: { uid: u.uid, name: u.name, emoji: u.avatar }, code, canSpectate: room.host.allowsSpectators() });
+      return sendUser(u.uid, { type: 'info', text: 'ההזמנה נשלחה ל-' + t.name });
+    }
+    case 'friendJoin': {
+      const tuid = String(msg.uid || '');
+      if (!friends.areFriends(u, tuid)) return err(u.uid, 'אפשר להצטרף רק לחברים');
+      const code = roomOf.get(tuid);
+      if (!code || !rooms.has(code)) return err(u.uid, 'החבר/ה לא בחדר עכשיו');
+      return enterRoom(u, code, !!msg.spectate);
     }
     case 'quickPlay': {
       leaveCurrent(u.uid);
@@ -1097,7 +1195,9 @@ wss.on('connection', (ws, req) => {
         sendWs(ws, { type: 'myReports', mine: reports.mine(u.uid), quiet: true });
         const code = roomOf.get(u.uid);
         const room = code && rooms.get(code);
-        if (room && room.host.players[u.uid]) {
+        sendWs(ws, { type: 'friends', ...friends.list(u), event: null });
+        notifyFriendsOf(u.uid);
+        if (room && room.host.isMember(u.uid)) {
           room.members.add(u.uid);
           room.host.setConnected(u.uid, true);
           room.host.resendItems(u.uid);
@@ -1123,6 +1223,7 @@ wss.on('connection', (ws, req) => {
     const s = sessions.get(user.uid);
     if (s && s.ws === ws) {
       sessions.delete(user.uid);
+      notifyFriendsOf(user.uid);
       const code = roomOf.get(user.uid);
       const room = code && rooms.get(code);
       if (room) {

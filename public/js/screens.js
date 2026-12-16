@@ -7,6 +7,7 @@ import { socialBlock } from './social.js';
 import { authHero, authMarquee, hubHero } from './authscene.js';
 import { loaderEl, showLoader, miniLoader } from './loader.js';
 import { ownerReportsCard, handleReportMessages } from './reports.js';
+import { friendsPanel, handleFriendMessages, incomingCount } from './friends.js';
 
 const root = document.getElementById('app');
 const OWNER_EMAIL = 'almogshemesh11@gmail.com';
@@ -16,7 +17,8 @@ const TABS = [
   ['quests', '📋', 'משימות'],
   ['shop', '🛒', 'חנות וארון'],
   ['ach', '🏅', 'הישגים'],
-  ['board', '🏆', 'מובילים']
+  ['board', '🏆', 'מובילים'],
+  ['friends', '👥', 'חברים']
 ];
 
 let ownerTimer = null;
@@ -134,6 +136,8 @@ export function logout() {
   auth.clear();
   app.conn.stop();
   app.user = null;
+  app.friends = null;
+  lastFriendsSig = '';
   renderAuth();
 }
 
@@ -219,11 +223,13 @@ function playPanel() {
       if (e.key === 'Enter') join();
     }
   });
+  let spectate = false;
+  const specBox = h('label', { class: 'join-spec' }, h('input', { type: 'checkbox', onChange: e => (spectate = e.target.checked) }), h('span', null, '👀 להצטרף כצופה (בלי לשחק)'));
   const join = () => {
     const v = code.value.trim();
     if (v.length !== 4) return toast('קוד החדר הוא 4 אותיות באנגלית', 'warn');
     app.prefill = '';
-    netSend({ type: 'joinRoom', code: v });
+    netSend({ type: 'joinRoom', code: v, spectate });
   };
   return h(
     'div',
@@ -240,7 +246,7 @@ function playPanel() {
         h('button', { class: 'mode bots', onClick: () => netSend({ type: 'createRoom', mode: 'bots' }) }, h('span', { class: 'ic' }, '🤖'), h('b', null, 'נגד בוטים'), h('span', { class: 'sub' }, 'אימון בלי חברים · 40% מהרווח'))
       )
     ),
-    h('div', { class: 'card' }, h('h3', null, '🔑 יש לך קוד מחבר?'), h('div', { class: 'row' }, h('div', { class: 'grow' }, code), h('button', { class: 'btn accent big', onClick: join }, 'הצטרפות')))
+    h('div', { class: 'card' }, h('h3', null, '🔑 יש לך קוד מחבר?'), h('div', { class: 'row' }, h('div', { class: 'grow' }, code), h('button', { class: 'btn accent big', onClick: join }, 'הצטרפות')), specBox)
   );
 }
 
@@ -700,6 +706,7 @@ export function renderHub(prefillCode) {
   else if (app.tab === 'shop') panel = shopPanel();
   else if (app.tab === 'ach') panel = achPanel();
   else if (app.tab === 'board') panel = boardPanel();
+  else if (app.tab === 'friends') panel = friendsPanel();
   else if (app.tab === 'owner') {
     panel = ownerPanel();
     ownerTimer = setInterval(() => {
@@ -710,6 +717,8 @@ export function renderHub(prefillCode) {
   } else panel = playPanel();
   const done = u.quests.filter(q => q.progress >= q.goal && !q.claimed).length;
   if (done && app.tab !== 'quests') bar.querySelectorAll('.tab')[1].appendChild(h('span', { class: 'dot' }, done));
+  const reqs = incomingCount();
+  if (reqs && app.tab !== 'friends') bar.querySelectorAll('.tab')[tabs.findIndex(t => t[0] === 'friends')].appendChild(h('span', { class: 'dot' }, reqs));
   const fresh = !app.hubSeen;
   app.hubSeen = true;
   const hero = hubHero(
@@ -734,8 +743,19 @@ export function refreshHub() {
   renderHub();
 }
 
+let lastFriendsSig = '';
+
 export function handleHubMessages(conn) {
   handleReportMessages(conn);
+  handleFriendMessages(conn, {
+    refresh: () => {
+      if (app.screen !== 'hub') return;
+      const sig = JSON.stringify(app.friends);
+      if (sig === lastFriendsSig) return;
+      lastFriendsSig = sig;
+      if (app.tab === 'friends' || incomingCount() > 0) refreshHub();
+    }
+  });
   conn.on('daily', m => {
     if (m.ok) {
       sfx.score();

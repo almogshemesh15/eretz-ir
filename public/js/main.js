@@ -8,6 +8,7 @@ import { showSplash } from './splash.js';
 import { startAmbient } from './ambient.js';
 import { showLoader, hideLoader } from './loader.js';
 import { reportBtn } from './reports.js';
+import { inviteModal, addFriendBtn, friendIds } from './friends.js';
 import { renderLoading, renderAuth, renderHub, refreshHub, handleHubMessages, logout, stopOwnerPoll } from './screens.js';
 
 const REACTIONS = ['😂', '🔥', '👏', '🤔', '😱', '❤️', '🙄', '🤮'];
@@ -134,6 +135,27 @@ function confirmLeave() {
       playing ? 'פרישה' : 'יציאה'
     )
   ]);
+}
+
+function spectatorBar() {
+  const st = app.state;
+  return h(
+    'div',
+    { class: 'spec-bar' },
+    h('span', { class: 'grow' }, '👀 אתם צופים בחדר ולא משתתפים במשחק'),
+    h('button', { class: 'btn tiny primary', onClick: () => app.session.send({ type: 'becomePlayer' }) }, st.players.length >= (st.maxPlayers || MAX_PLAYERS) ? 'החדר מלא' : '🎮 הצטרפות כשחקן')
+  );
+}
+
+function spectatorChips(withKick) {
+  const st = app.state;
+  const list = st.spectators || [];
+  if (!list.length) return null;
+  const box = h('div', { class: 'spec-chips' });
+  for (const s of list) {
+    box.appendChild(h('span', { class: 'spec-chip' + (s.connected ? '' : ' off') }, s.emoji + ' ' + s.name, withKick ? h('button', { title: 'הוצא מהחדר', onClick: () => app.session.send({ type: 'kick', target: s.id }) }, '✕') : null));
+  }
+  return h('div', { class: 'setting' }, h('label', { class: 'lbl' }, '👀 צופים (' + list.length + ')'), box);
 }
 
 function leaveBtn() {
@@ -430,13 +452,22 @@ function onState(state) {
   app.searchLocal = state.searchLeft === null || state.searchLeft === undefined ? null : Date.now() + state.searchLeft;
   app.me = state.players.find(p => p.id === app.session.selfId) || null;
   if (!app.me) {
+    const sp = (state.spectators || []).find(s => s.id === app.session.selfId);
+    if (sp) app.me = Object.assign({}, sp, { active: false, spectator: true, isHost: false, score: 0 });
+  }
+  if (!app.me) {
     leaveRoom('את/ה לא בחדר יותר', true);
     return;
   }
+  const specNow = !!app.me.spectator;
+  const specChanged = app.wasSpec !== undefined && app.wasSpec !== specNow;
+  app.wasSpec = specNow;
   const key = state.phase + ':' + (state.phase === 'lobby' ? 0 : state.round) + (state.phase === 'countdown' || state.phase === 'playing' || state.phase === 'collecting' ? ':' + state.letter : '');
   if (key !== app.viewKey) {
     onPhaseChange(prev, state);
     app.viewKey = key;
+    route(true);
+  } else if (specChanged) {
     route(true);
   } else {
     route(false);
@@ -567,6 +598,7 @@ function settingsCard(editable) {
   card.appendChild(catSetting);
   card.appendChild(h('div', { class: 'setting' }, h('label', { class: 'lbl' }, 'מספר משתתפים מקסימלי'), chipGroup([2, 3, 4, 5, 6, 8, 10, 12].filter(x => x >= Math.max(2, app.state.players.length) || x === s.maxPlayers), s.maxPlayers, editable, x => x, v => sendSettings({ maxPlayers: v }))));
   card.appendChild(h('div', { class: 'setting' }, h('label', { class: 'lbl' }, 'הגרלת אות מחדש בהצבעת רוב (פעמים בכל סיבוב)'), chipGroup([0, 1, 2, 3, 5], s.rerollCount === undefined ? 1 : s.rerollCount, editable, x => (x === 0 ? 'ללא' : x), v => sendSettings({ rerollCount: v }))));
+  if (!app.state.isPublic) card.appendChild(toggleRow('אפשר צופים', 'אנשים שמצטרפים כצופים רואים את המשחק בלי לשחק, ויכולים לעבור לשחק כשיש מקום', s.spectators !== false, editable, v => sendSettings({ spectators: v })));
   card.appendChild(toggleRow('פסילה אוטומטית של מילים שלא נמצאו', 'מילה שלא קיימת במילון או באינטרנט נפסלת מיד. אם אי אפשר לבדוק, היא נשארת תקפה', s.autoReject !== false, editable, v => sendSettings({ autoReject: v })));
   card.appendChild(toggleRow('אותיות קשות', 'כולל ו׳, ז׳, ט׳, ע׳, צ׳, ג׳ בהגרלה', s.hardLetters, editable, v => sendSettings({ hardLetters: v })));
   card.appendChild(h('div', { class: 'setting', style: { marginTop: '14px' } }, h('label', { class: 'lbl' }, 'זמן לבדיקת תשובות'), chipGroup([20, 30, 45, 60, 90], s.reviewTime, editable, x => x + ' שנ׳', v => sendSettings({ reviewTime: v }))));
@@ -601,11 +633,15 @@ function playersCard(withKick) {
         { class: 'pl' + (p.id === app.session.selfId ? ' me' : '') + (p.connected ? '' : ' off') },
         avatar(p),
         h('div', { style: { minWidth: 0 } }, h('div', { class: 'nm' }, nameEl(p)), h('div', { class: 'sub' }, p.isHost ? '👑 מארח' : p.bot ? '🤖 בוט' : p.connected ? 'רמה ' + p.level : 'מנותק')),
+        addFriendBtn(p),
         removable ? h('button', { class: 'kick', title: p.bot ? 'הסר בוט' : 'הוצא מהחדר', onClick: () => app.session.send(p.bot ? { type: 'removeBot', target: p.id } : { type: 'kick', target: p.id }) }, '✕') : null
       )
     );
   }
-  return h('div', { class: 'card' }, h('h3', null, '👥 שחקנים (' + st.players.length + '/' + (st.maxPlayers || MAX_PLAYERS) + ')', h('button', { class: 'btn tiny', style: { marginInlineStart: 'auto' }, onClick: editName }, '✏️ שם')), box);
+  const head = h('h3', null, '👥 שחקנים (' + st.players.length + '/' + (st.maxPlayers || MAX_PLAYERS) + ')');
+  if (!st.isPublic) head.appendChild(h('button', { class: 'btn tiny accent', style: { marginInlineStart: 'auto' }, onClick: inviteModal }, '📨 הזמנת חברים'));
+  head.appendChild(h('button', { class: 'btn tiny', style: st.isPublic ? { marginInlineStart: 'auto' } : { marginInlineStart: '6px' }, onClick: editName }, '✏️ שם'));
+  return h('div', { class: 'card' }, head, box, spectatorChips(withKick));
 }
 
 function viewLobby() {
@@ -664,15 +700,15 @@ function viewLobby() {
     sigs[key] = v;
     return true;
   };
-  setSig('pl', [app.state.players, app.state.hostId, app.state.maxPlayers]);
+  setSig('pl', [app.state.players, app.state.spectators, app.state.hostId, app.state.maxPlayers, friendIds(), app.friends && app.friends.outgoing.length]);
   setSig('bt', [isHost(), app.state.isPublic, app.state.players.length >= (app.state.maxPlayers || MAX_PLAYERS)]);
-  setSig('se', [app.state.settings, app.state.locked, isHost(), app.state.players.length]);
+  setSig('se', [app.state.settings, app.state.locked, isHost(), app.state.players.length, app.state.isPublic]);
   setSig('ac', [app.state.players.length, isHost(), app.state.isPublic]);
   return {
     el,
     update() {
       const st2 = app.state;
-      if (setSig('pl', [st2.players, st2.hostId, st2.maxPlayers])) {
+      if (setSig('pl', [st2.players, st2.spectators, st2.hostId, st2.maxPlayers, friendIds(), app.friends && app.friends.outgoing.length])) {
         const pl = el.querySelector('#lobby-players');
         clear(pl);
         pl.appendChild(playersCard(isHost()));
@@ -683,7 +719,7 @@ function viewLobby() {
         const b = botsCard();
         if (b) bx.appendChild(b);
       }
-      if (setSig('se', [st2.settings, st2.locked, isHost(), st2.players.length])) {
+      if (setSig('se', [st2.settings, st2.locked, isHost(), st2.players.length, st2.isPublic])) {
         const se = el.querySelector('#lobby-settings');
         const focused = document.activeElement && se.contains(document.activeElement) && document.activeElement.tagName === 'INPUT';
         const val = focused ? document.activeElement.value : '';
@@ -709,6 +745,8 @@ function miniPlayers() {
     const pct = st.cats.length ? Math.round((p.filled / st.cats.length) * 100) : 0;
     box.appendChild(h('div', { class: 'mini' + (p.connected ? '' : ' off') }, avatar(p, 'sm'), h('div', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, p.name), h('div', { class: 'prog' }, h('i', { style: { width: pct + '%' } }))));
   }
+  const n = (st.spectators || []).length;
+  if (n) box.appendChild(h('div', { class: 'muted small', style: { gridColumn: '1 / -1' } }, '👀 ' + n + (n === 1 ? ' צופה' : ' צופים')));
   return box;
 }
 
@@ -747,7 +785,7 @@ function viewPlaying() {
   const dblBtns = {};
   const hintBtns = {};
   if (!active) {
-    el.appendChild(h('div', { class: 'waiting' }, '⏳ הצטרפת באמצע סיבוב. מחכים לסיבוב הבא כדי שתוכלו לשחק!'));
+    el.appendChild(h('div', { class: 'waiting' }, app.me.spectator ? '👀 צופים במשחק. אפשר להצטרף כשחקן מהסרגל למעלה' : '⏳ הצטרפת באמצע סיבוב. מחכים לסיבוב הבא כדי שתוכלו לשחק!'));
   } else {
     el.appendChild(powerBar);
     const form = h('div', { class: 'card' });
@@ -810,7 +848,7 @@ function viewPlaying() {
   };
   const update = () => {
     const s = app.state;
-    if (changed('mini', s.players.map(p => [p.id, p.connected, p.filled, p.name, p.emoji, p.active]))) {
+    if (changed('mini', [s.players.map(p => [p.id, p.connected, p.filled, p.name, p.emoji, p.active]), (s.spectators || []).length])) {
       clear(players);
       players.appendChild(miniPlayers());
     }
@@ -894,12 +932,14 @@ function viewReview() {
       else if (e.status === 'ok' && e.dict) badges.push(h('span', { class: 'badge ok', title: e.via ? 'אומת באינטרנט: ' + e.via : '' }, e.online ? '✓ אומת באינטרנט' : '✓ במילון'));
       if (e.status === 'ok' && dups[fold(e.text)] > 1) badges.push(h('span', { class: 'badge dup' }, 'זהה ל-' + (dups[fold(e.text)] - 1)));
       if (e.status === 'badletter') badges.push(h('span', { class: 'badge bad' }, 'לא מתחיל ב-' + st.letter));
-      if (e.autoBad) badges.push(h('span', { class: 'badge bad', title: 'המילה לא נמצאה במילון או באינטרנט' }, '🚫 לא נמצאה · נפסלה אוטומטית'));
+      if (e.autoBad && e.approved) badges.push(h('span', { class: 'badge ok', title: 'המארח אישר את המילה' }, '✅ אושרה ע״י המארח'));
+      else if (e.autoBad) badges.push(h('span', { class: 'badge bad', title: 'המילה לא נמצאה במילון או באינטרנט' }, '🚫 לא נמצאה · נפסלה אוטומטית'));
       else if (e.rejected) badges.push(h('span', { class: 'badge bad' }, 'נפסל'));
       if (e.shield) badges.push(h('span', { class: 'badge ok' }, '🛡️ מוגן'));
       if (e.dbl) badges.push(h('span', { class: 'badge dup' }, 'x2'));
+      if (isHost() && e.status === 'ok' && e.autoBad) badges.push(h('button', { class: 'dispute approve', title: 'המילה נפסלה אוטומטית. המארח יכול לאשר אותה', onClick: () => app.session.send({ type: 'approve', cat: c.cat, target: e.pid, on: !e.approved }) }, e.approved ? '↩️ בטל אישור' : '✅ אשר בכל זאת'));
       if (mine && active && e.status === 'ok' && !e.autoBad && !e.shield && !app.shieldCat) badges.push(h('button', { class: 'dispute', title: 'הפעלת מגן', onClick: () => useItem('shield', c.cat) }, '🛡️'));
-      const canVote = active && e.status === 'ok' && !mine && !e.autoBad;
+      const canVote = active && e.status === 'ok' && !mine && (!e.autoBad || e.approved);
       list.appendChild(
         h(
           'div',
@@ -970,7 +1010,7 @@ function viewReview() {
               },
               iReady ? '✔ מוכן (' + readyCount + '/' + activeCount + ') · לחצו לביטול' : '✔ סיימתי לבדוק'
             )
-          : h('div', { class: 'waiting grow', style: { margin: 0 } }, 'מחכים לסיבוב הבא'),
+          : h('div', { class: 'waiting grow', style: { margin: 0 } }, app.me.spectator ? '👀 צופים בבדיקה' : 'מחכים לסיבוב הבא'),
         isHost() ? h('button', { class: 'btn big', title: 'דלג לתוצאות', onClick: () => app.session.send({ type: 'skipReview' }) }, '⏭') : null
       )
     )
@@ -1250,6 +1290,7 @@ function route(fresh) {
   else if (st.phase === 'results') view = viewResults();
   else view = viewFinal();
   app.view = view;
+  if (app.me && app.me.spectator) view.el.insertBefore(spectatorBar(), view.el.firstChild);
   root.appendChild(view.el);
   if (view.after) view.after();
   const same = app.lastRouteKey === app.viewKey;
