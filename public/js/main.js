@@ -538,6 +538,7 @@ function settingsCard(editable) {
   card.appendChild(catSetting);
   card.appendChild(h('div', { class: 'setting' }, h('label', { class: 'lbl' }, 'מספר משתתפים מקסימלי'), chipGroup([2, 3, 4, 5, 6, 8, 10, 12].filter(x => x >= Math.max(2, app.state.players.length) || x === s.maxPlayers), s.maxPlayers, editable, x => x, v => sendSettings({ maxPlayers: v }))));
   card.appendChild(h('div', { class: 'setting' }, h('label', { class: 'lbl' }, 'הגרלת אות מחדש בהצבעת רוב (פעמים בכל סיבוב)'), chipGroup([0, 1, 2, 3, 5], s.rerollCount === undefined ? 1 : s.rerollCount, editable, x => (x === 0 ? 'ללא' : x), v => sendSettings({ rerollCount: v }))));
+  card.appendChild(toggleRow('פסילה אוטומטית של מילים שלא נמצאו', 'מילה שלא קיימת במילון או באינטרנט נפסלת מיד. אם אי אפשר לבדוק, היא נשארת תקפה', s.autoReject !== false, editable, v => sendSettings({ autoReject: v })));
   card.appendChild(toggleRow('אותיות קשות', 'כולל ו׳, ז׳, ט׳, ע׳, צ׳, ג׳ בהגרלה', s.hardLetters, editable, v => sendSettings({ hardLetters: v })));
   card.appendChild(h('div', { class: 'setting', style: { marginTop: '14px' } }, h('label', { class: 'lbl' }, 'זמן לבדיקת תשובות'), chipGroup([20, 30, 45, 60, 90], s.reviewTime, editable, x => x + ' שנ׳', v => sendSettings({ reviewTime: v }))));
   return card;
@@ -858,11 +859,12 @@ function viewReview() {
       else if (e.status === 'ok' && e.dict) badges.push(h('span', { class: 'badge ok', title: e.via ? 'אומת באינטרנט: ' + e.via : '' }, e.online ? '✓ אומת באינטרנט' : '✓ במילון'));
       if (e.status === 'ok' && dups[fold(e.text)] > 1) badges.push(h('span', { class: 'badge dup' }, 'זהה ל-' + (dups[fold(e.text)] - 1)));
       if (e.status === 'badletter') badges.push(h('span', { class: 'badge bad' }, 'לא מתחיל ב-' + st.letter));
-      if (e.rejected) badges.push(h('span', { class: 'badge bad' }, 'נפסל'));
+      if (e.autoBad) badges.push(h('span', { class: 'badge bad', title: 'המילה לא נמצאה במילון או באינטרנט' }, '🚫 לא נמצאה · נפסלה אוטומטית'));
+      else if (e.rejected) badges.push(h('span', { class: 'badge bad' }, 'נפסל'));
       if (e.shield) badges.push(h('span', { class: 'badge ok' }, '🛡️ מוגן'));
       if (e.dbl) badges.push(h('span', { class: 'badge dup' }, 'x2'));
-      if (mine && active && e.status === 'ok' && !e.shield && !app.shieldCat) badges.push(h('button', { class: 'dispute', title: 'הפעלת מגן', onClick: () => useItem('shield', c.cat) }, '🛡️'));
-      const canVote = active && e.status === 'ok' && !mine;
+      if (mine && active && e.status === 'ok' && !e.autoBad && !e.shield && !app.shieldCat) badges.push(h('button', { class: 'dispute', title: 'הפעלת מגן', onClick: () => useItem('shield', c.cat) }, '🛡️'));
+      const canVote = active && e.status === 'ok' && !mine && !e.autoBad;
       list.appendChild(
         h(
           'div',
@@ -988,7 +990,7 @@ function viewResults() {
       pids.map(pid => {
         const d = r.detail[pid][cat];
         const label = d.kind === 'empty' ? '—' : d.text;
-        const ptsText = d.kind === 'rejected' ? 'נפסל' : d.kind === 'badletter' ? 'אות שגויה' : d.kind === 'empty' ? '0' : '+' + fmtNum(d.pts);
+        const ptsText = d.kind === 'rejected' ? (d.auto ? 'לא במילון' : 'נפסל') : d.kind === 'badletter' ? 'אות שגויה' : d.kind === 'empty' ? '0' : '+' + fmtNum(d.pts);
         return h('td', { class: 'cell k-' + d.kind }, h('div', { class: 'w' }, label), h('span', { class: 'p' }, ptsText + (d.dbl ? ' x2' : '')));
       })
     )

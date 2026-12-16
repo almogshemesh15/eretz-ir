@@ -18,7 +18,8 @@ export function defaultSettings() {
     customCategories: [],
     hardLetters: true,
     maxPlayers: MAX_PLAYERS,
-    rerollCount: 1
+    rerollCount: 1,
+    autoReject: true
   };
 }
 
@@ -33,6 +34,7 @@ export function sanitizeSettings(input, current, minPlayers) {
   s.hardLetters = input.hardLetters === undefined ? current.hardLetters !== false : !!input.hardLetters;
   s.rerollCount = num(input.rerollCount, [0, 1, 2, 3, 5], current.rerollCount === undefined ? 1 : current.rerollCount);
   delete s.letterReroll;
+  s.autoReject = input.autoReject === undefined ? current.autoReject !== false : !!input.autoReject;
   const wantMax = Number(input.maxPlayers === undefined ? current.maxPlayers : input.maxPlayers);
   const floor = Math.max(2, Number(minPlayers) || 0);
   const okMax = PLAYER_CHOICES.filter(x => x >= floor);
@@ -320,6 +322,7 @@ export class Host {
               dict: e.dict,
               online: !!e.online,
               checking: !!e.checking,
+              autoBad: !!e.autoBad,
               via: e.online ? e.via || '' : '',
               shield: !!e.shield,
               dbl: this.doubledCat(pid) === cat,
@@ -364,7 +367,9 @@ export class Host {
   }
 
   isRejected(entry, ownerId, voters) {
-    if (entry.status !== 'ok' || entry.shield) return false;
+    if (entry.status !== 'ok') return false;
+    if (entry.autoBad) return true;
+    if (entry.shield) return false;
     const eligible = voters.filter(v => v !== ownerId).length;
     if (eligible === 0) return false;
     const count = entry.disputes.filter(d => d !== ownerId && voters.includes(d)).length;
@@ -654,6 +659,7 @@ export class Host {
         e.disputes = [];
         e.shield = false;
         e.online = false;
+        e.autoBad = false;
         e.checking = false;
         if (e.status === 'ok' && !e.dict && !this.players[pid].bot && dictKeyOf(cat)) {
           e.checking = true;
@@ -694,6 +700,8 @@ export class Host {
           item.e.dict = true;
           item.e.online = true;
           item.e.via = res.label || '';
+        } else if (res && res.ok === false && this.review === review && this.settings.autoReject !== false) {
+          item.e.autoBad = true;
         }
         if (this.review === review && this.phase === 'review') this.scheduleBroadcast();
         done();
@@ -778,7 +786,7 @@ export class Host {
           pts = SCORE.shared;
         }
         if (dbl && pts > 0) pts *= 2;
-        detail[x.pid][cat] = { text: x.e.text, pts, kind, dict: x.e.dict, dbl: dbl && pts > 0, shield: x.e.shield };
+        detail[x.pid][cat] = { text: x.e.text, pts, kind, dict: x.e.dict, dbl: dbl && pts > 0, shield: x.e.shield, auto: !!x.e.autoBad };
         roundScore[x.pid] += pts;
         const st = this.players[x.pid].stats;
         if (pts > 0) st.valid += 1;
