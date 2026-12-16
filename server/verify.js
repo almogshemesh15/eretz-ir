@@ -50,6 +50,8 @@ export function createVerifier(opts) {
     {
       wikidataApi: 'https://www.wikidata.org/w/api.php',
       sparql: 'https://query.wikidata.org/sparql',
+      wikipediaApi: 'https://he.wikipedia.org/w/api.php',
+      minWordHits: 3,
       userAgent: 'eretz-ir-game/2.0 (https://github.com/almogshemesh15/eretz-ir)',
       timeout: 11000,
       concurrency: 4,
@@ -81,6 +83,22 @@ export function createVerifier(opts) {
     }
   }
 
+  async function wordsFallback(q) {
+    const tokens = q
+      .split(' ')
+      .map(t => t.replace(/[^א-ת׳]/g, ''))
+      .filter(t => fold(t).length >= 2);
+    if (!tokens.length || tokens.length > 4) return { ok: false, reason: 'no-entity' };
+    for (const t of tokens) {
+      const url = o.wikipediaApi + '?action=query&format=json&list=search&srnamespace=0&srlimit=1&srinfo=totalhits&srprop=&srsearch=' + encodeURIComponent(t);
+      const res = await getJson(url);
+      const hits = res && res.query && res.query.searchinfo ? Number(res.query.searchinfo.totalhits) : NaN;
+      if (!Number.isFinite(hits)) throw new Error('bad wikipedia reply');
+      if (hits < o.minWordHits) return { ok: false, reason: 'no-entity' };
+    }
+    return { ok: true, qid: '', label: q, description: 'נמצא בוויקיפדיה' };
+  }
+
   async function lookup(key, text) {
     const rule = RULES[key];
     const q = searchText(text);
@@ -90,7 +108,7 @@ export function createVerifier(opts) {
     const sRes = await getJson(sUrl);
     const found = Array.isArray(sRes && sRes.search) ? sRes.search : [];
     const exact = found.filter(x => x && /^Q\d+$/.test(x.id) && (fold(x.label || '') === fq || fold((x.match && x.match.text) || '') === fq));
-    if (!exact.length) return rule.soft ? { ok: null, reason: 'soft' } : { ok: false, reason: 'no-entity' };
+    if (!exact.length) return rule.soft ? wordsFallback(q) : { ok: false, reason: 'no-entity' };
     const ids = exact.slice(0, 20).map(x => x.id);
     const parts = ['main'];
     if (rule.taxon || rule.occupations) parts.push('extra');
@@ -102,7 +120,7 @@ export function createVerifier(opts) {
       rows = (rRes && rRes.results && rRes.results.bindings) || [];
       if (rows.length) break;
     }
-    if (!rows.length) return rule.soft ? { ok: null, reason: 'soft' } : { ok: false, reason: 'wrong-category' };
+    if (!rows.length) return { ok: false, reason: 'wrong-category' };
     const qid = String(rows[0].item.value).split('/').pop();
     const hit = exact.find(x => x.id === qid) || exact[0];
     return { ok: true, qid, label: hit.label || q, description: hit.description || '' };
@@ -163,8 +181,6 @@ export function createVerifier(opts) {
           remember(ck, r);
         } else if (r.ok === false) {
           stats.notFound += 1;
-          remember(ck, r);
-        } else if (r.reason === 'soft') {
           remember(ck, r);
         }
         return r;
