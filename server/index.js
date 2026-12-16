@@ -923,6 +923,8 @@ async function handleOwner(u, msg) {
 
 async function handleMessage(u, ws, msg) {
   switch (msg.type) {
+    case 'ping':
+      return sendWs(ws, { type: 'pong' });
     case 'createRoom': {
       leaveCurrent(u.uid);
       const room = createRoom(false);

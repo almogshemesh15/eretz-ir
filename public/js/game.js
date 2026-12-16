@@ -1,4 +1,4 @@
-import { LETTERS, HARD_LETTERS, CATEGORIES, firstLetter, fold, clean, inDictionary, pickWord, hintFor, dictKeyOf } from './words.js';
+import { LETTERS, HARD_LETTERS, CATEGORIES, firstLetter, fold, clean, isWord, inDictionary, pickWord, hintFor, dictKeyOf } from './words.js';
 
 export const MAX_PLAYERS = 12;
 export const MAX_CATEGORIES = 12;
@@ -68,7 +68,7 @@ function cleanName(name) {
 
 function classify(text, letter, category) {
   const t = String(text || '').replace(/\s+/g, ' ').trim().slice(0, MAX_ANSWER);
-  if (!clean(t)) return { text: '', norm: '', status: 'empty', dict: false };
+  if (!isWord(t)) return { text: '', norm: '', status: 'empty', dict: false };
   const first = firstLetter(t);
   if (first !== letter) return { text: t, norm: fold(t), status: 'badletter', dict: false };
   return { text: t, norm: fold(t), status: 'ok', dict: inDictionary(category, t) };
@@ -274,7 +274,7 @@ export class Host {
   filledCount(id) {
     const a = this.answers[id] || {};
     let n = 0;
-    for (const c of this.cats) if (clean(a[c])) n++;
+    for (const c of this.cats) if (isWord(a[c])) n++;
     return n;
   }
 

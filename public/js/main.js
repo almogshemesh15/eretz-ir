@@ -1,6 +1,6 @@
 import { app, auth } from './state.js';
 import { Conn } from './net.js';
-import { CATEGORIES, firstLetter, clean, fold } from './words.js';
+import { CATEGORIES, firstLetter, clean, fold, isWord } from './words.js';
 import { categoryEmoji, MAX_PLAYERS, MAX_CATEGORIES } from './game.js';
 import { h, clear, store, sfx, isSoundOn, setSound, confetti, toast, floatEmoji, fmtTime, copyText, modal, vibrate, fmtNum } from './util.js';
 import { avatarEl as avatar, nameEl } from './ui.js';
@@ -769,7 +769,7 @@ function viewPlaying() {
       if (!input) continue;
       const v = app.answers[cat] || '';
       input.classList.remove('bad', 'good');
-      if (clean(v)) input.classList.add(firstLetter(v) === st.letter ? 'good' : 'bad');
+      if (isWord(v)) input.classList.add(firstLetter(v) === st.letter ? 'good' : 'bad');
     }
   };
   const sigs = {};
@@ -1295,6 +1295,7 @@ function setupConn() {
     app.freeAvatars = m.freeAvatars;
     applySkin();
     applyConfig(m.config);
+    clearTimeout(app.bannerTimer);
     document.getElementById('conn-banner').hidden = true;
     app.rejoined = false;
     if (app.session) {
@@ -1340,7 +1341,10 @@ function setupConn() {
   conn.on('close', () => {
     hideLoader(true);
     if (app.updating) return;
-    if (app.session) document.getElementById('conn-banner').hidden = false;
+    clearTimeout(app.bannerTimer);
+    app.bannerTimer = setTimeout(() => {
+      if (app.session && !conn.authed && document.visibilityState === 'visible') document.getElementById('conn-banner').hidden = false;
+    }, 4000);
   });
   conn.on('authFail', () => {
     hideLoader(true);
@@ -1370,10 +1374,7 @@ function setupConn() {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
     if (app.session) requestWake();
-    if (app.conn && !app.conn.stopped && !app.conn.ws) {
-      app.conn.retry = 0;
-      app.conn.open();
-    }
+    if (app.conn) app.conn.check();
     if (app.state && app.state.phase === 'playing') flushAnswers();
   } else if (app.state && app.state.phase === 'playing') flushAnswers();
 });
@@ -1397,6 +1398,12 @@ document.getElementById('owner-link').addEventListener('click', e => {
 });
 
 setInterval(tickUI, 100);
+
+window.addEventListener('online', () => app.conn && app.conn.check());
+window.addEventListener('pageshow', () => app.conn && app.conn.check());
+setInterval(() => {
+  if (document.visibilityState === 'visible' && app.conn) app.conn.check();
+}, 20000);
 
 function placeFloatTimer() {
   const ft = document.getElementById('float-timer');

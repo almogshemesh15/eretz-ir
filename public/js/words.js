@@ -1,5 +1,10 @@
 const FINALS = { 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' };
 
+export function isWord(text) {
+  const letters = clean(text).match(/\p{L}/gu);
+  return !!letters && letters.length >= 2;
+}
+
 export function clean(text) {
   return String(text || '')
     .replace(/[֑-ׇ]/g, '')
