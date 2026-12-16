@@ -2321,10 +2321,8 @@ textarea:focus {
 }
 
 .sp-word.w2 {
-  background: linear-gradient(135deg, #ff9eb0, #ff6b81 55%, #ffb36b);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: #ff7d92;
+  text-shadow: 0 0 26px rgba(255, 107, 129, 0.75);
 }
 
 @keyframes spLetter {
@@ -2527,10 +2525,7 @@ textarea:focus {
 }
 
 .au-word.w2 {
-  background: linear-gradient(135deg, var(--accent), #ffb36b);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: var(--accent);
 }
 
 .au-tags {
