@@ -7,6 +7,7 @@ import { avatarEl as avatar, nameEl } from './ui.js';
 import { showSplash } from './splash.js';
 import { startAmbient } from './ambient.js';
 import { showLoader, hideLoader } from './loader.js';
+import { reportBtn } from './reports.js';
 import { renderLoading, renderAuth, renderHub, refreshHub, handleHubMessages, logout, stopOwnerPoll } from './screens.js';
 
 const REACTIONS = ['😂', '🔥', '👏', '🤔', '😱', '❤️', '🙄', '🤮'];
@@ -95,6 +96,7 @@ function topbar(title, inRoom) {
   else if (app.user) bar.appendChild(h('button', { class: 'icon-btn', title: 'התנתקות', onClick: confirmLogout }, '🔒'));
   bar.appendChild(h('div', { class: 'title' }, title || (inRoom ? '' : h('span', { class: 'mini-logo' }, 'ארץ עיר'))));
   bar.appendChild(h('button', { class: 'icon-btn', title: 'חוקים', onClick: showRules }, '❓'));
+  if (app.user) bar.appendChild(reportBtn());
   bar.appendChild(
     h(
       'button',

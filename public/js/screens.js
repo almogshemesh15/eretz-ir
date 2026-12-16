@@ -6,6 +6,7 @@ import { usersCard, bulkCard, logCard } from './owner-users.js';
 import { socialBlock } from './social.js';
 import { authHero, authMarquee, hubHero } from './authscene.js';
 import { loaderEl, showLoader, miniLoader } from './loader.js';
+import { ownerReportsCard, handleReportMessages } from './reports.js';
 
 const root = document.getElementById('app');
 const OWNER_EMAIL = 'almogshemesh11@gmail.com';
@@ -643,6 +644,7 @@ function ownerPanel() {
       h('div', { class: 'toggle-row' }, h('div', { style: { fontWeight: 700 } }, st.maintenance ? 'פעיל כרגע' : 'כבוי'), h('button', { class: 'switch' + (st.maintenance ? ' on' : ''), onClick: () => netSend({ type: 'owner', action: 'maintenance', on: !st.maintenance }) }))
     )
   );
+  wrap.appendChild(ownerReportsCard(ctx));
   wrap.appendChild(wordsCard(o));
   const rooms = h('div', { class: 'owner-list' });
   if (!o.rooms.length) rooms.appendChild(h('div', { class: 'muted' }, 'אין חדרים פעילים'));
@@ -670,7 +672,7 @@ export function renderHub(prefillCode) {
   const y = window.scrollY;
   clear(root);
   const tabs = TABS.slice();
-  if (u.isOwner) tabs.push(['owner', '👑', 'Owner']);
+  if (u.isOwner) tabs.push(['owner', '👑', 'Owner' + (app.owner.stats && app.owner.stats.reportsNew ? ' (' + app.owner.stats.reportsNew + ')' : '')]);
   if (!tabs.some(t => t[0] === app.tab)) app.tab = 'play';
   const bar = h(
     'div',
@@ -733,6 +735,7 @@ export function refreshHub() {
 }
 
 export function handleHubMessages(conn) {
+  handleReportMessages(conn);
   conn.on('daily', m => {
     if (m.ok) {
       sfx.score();
@@ -779,6 +782,12 @@ export function handleHubMessages(conn) {
     if (m.ok) {
       const clearKeys = { notify: ['msg'], ban: ['reason'], rename: ['name'], setAvatar: ['avatar'], setEmail: ['email'], setStreak: ['streak'], give: ['coins'], setCoins: ['coins'], setLevel: ['level'], bulkGive: ['bulk'] }[m.action];
       for (const k of clearKeys || []) delete app.owner.d[k];
+    }
+    if (m.reports) {
+      app.owner.reports = m.reports;
+      app.owner.reportCounts = m.reportCounts;
+      app.owner.reportFilter = m.reportFilter || app.owner.reportFilter;
+      app.owner.reportsLoaded = true;
     }
     if (m.words) app.owner.words = m.words;
     if (m.wordsList) app.owner.wordsList = m.wordsList;

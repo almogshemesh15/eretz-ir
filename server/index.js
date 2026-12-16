@@ -11,6 +11,7 @@ import { Host } from '../public/js/game.js';
 import { dictKeyOf } from '../public/js/words.js';
 import { createWordbank } from './wordbank.js';
 import { createVerifier } from './verify.js';
+import { createReports } from './reports.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(here, '..', 'public');
@@ -47,6 +48,7 @@ if (process.env.WIKIDATA_SPARQL) verifierOpts.sparql = process.env.WIKIDATA_SPAR
 const verifier = createVerifier(verifierOpts);
 const onlineEnabled = () => process.env.ONLINE_CHECK !== '0' && db.meta.onlineCheck !== false;
 
+const reports = createReports(db);
 const usersByUid = new Map();
 for (const u of Object.values(db.users)) {
   eco.normalizeUser(u);
@@ -493,7 +495,9 @@ function ownerStats() {
     version: VERSION,
     uptime: Math.round((Date.now() - START_TIME) / 1000),
     maintenance: !!db.meta.maintenance,
-    announcement: db.meta.announcement || ''
+    announcement: db.meta.announcement || '',
+    reportsNew: reports.counts().new,
+    reportsOpen: reports.counts().open
   };
 }
 
@@ -628,6 +632,36 @@ async function handleOwner(u, msg) {
   switch (msg.action) {
     case 'stats':
       return reply({ stats: ownerStats(), rooms: ownerRooms() });
+    case 'reports':
+      return reply({ reports: reports.list(msg.filter), reportCounts: reports.counts(), reportFilter: msg.filter || 'all' });
+    case 'reportSet': {
+      const r = reports.set(String(msg.id), { status: msg.status, reply: msg.reply });
+      if (!r) return err(u.uid, 'הדיווח לא נמצא');
+      store.touch();
+      ownerLogPush('דיווח ' + r.id + ' → ' + r.status + ' · ' + r.name);
+      pingReporter(r);
+      return reply({ ok: true, text: 'הדיווח עודכן', reports: reports.list(msg.filter), reportCounts: reports.counts(), reportFilter: msg.filter || 'all', stats: ownerStats() });
+    }
+    case 'reportDelete': {
+      if (!reports.remove(String(msg.id))) return err(u.uid, 'הדיווח לא נמצא');
+      store.touch();
+      return reply({ ok: true, text: 'הדיווח נמחק', reports: reports.list(msg.filter), reportCounts: reports.counts(), reportFilter: msg.filter || 'all', stats: ownerStats() });
+    }
+    case 'reportsClear': {
+      const n = reports.clearClosed();
+      store.touch();
+      ownerLogPush('נוקו ' + n + ' דיווחים סגורים');
+      return reply({ ok: true, text: 'נוקו ' + n + ' דיווחים סגורים', reports: reports.list(msg.filter), reportCounts: reports.counts(), reportFilter: msg.filter || 'all', stats: ownerStats() });
+    }
+    case 'reportBan': {
+      const r = reports.find(String(msg.id));
+      const t = r && usersByUid.get(r.uid);
+      if (!t || t.email === eco.OWNER_EMAIL) return err(u.uid, 'המשתמש לא נמצא');
+      t.reportBan = !t.reportBan;
+      store.touch();
+      ownerLogPush((t.reportBan ? 'נחסמו דיווחים' : 'שוחררו דיווחים') + ' · ' + t.name + ' (' + t.email + ')');
+      return reply({ ok: true, text: t.reportBan ? 'המשתמש לא יוכל לשלוח דיווחים' : 'המשתמש יכול לשלוח דיווחים שוב', reports: reports.list(msg.filter), reportCounts: reports.counts(), reportFilter: msg.filter || 'all' });
+    }
     case 'users': {
       if (typeof msg.query === 'string') ownerView.query = msg.query.slice(0, 60);
       if (OWNER_FILTERS.includes(msg.filter)) ownerView.filter = msg.filter;
@@ -924,6 +958,24 @@ async function handleMessage(u, ws, msg) {
       if (room && msg.m && typeof msg.m === 'object') room.host.handle(u.uid, msg.m);
       return;
     }
+    case 'report': {
+      const code = roomOf.get(u.uid);
+      const room = code && rooms.get(code);
+      const c = msg.ctx && typeof msg.ctx === 'object' ? msg.ctx : {};
+      const res = reports.submit(u, msg, { room: code || '', phase: room ? room.host.phase : '', screen: c.screen, round: room ? room.host.round : '', letter: room ? room.host.letter : '', ver: c.ver, ua: c.ua });
+      if (res.ok) {
+        store.touch();
+        notifyOwnerReport(res);
+      }
+      sendUser(u.uid, { type: 'reportAck', ok: res.ok, text: res.text, mine: reports.mine(u.uid) });
+      return;
+    }
+    case 'myReports':
+      if (msg.seen) {
+        reports.markSeen(u.uid);
+        store.touch();
+      }
+      return sendUser(u.uid, { type: 'myReports', mine: reports.mine(u.uid) });
     case 'profile': {
       const name = cleanDisplayName(msg.name);
       if (name.length >= 2) {
@@ -969,6 +1021,24 @@ async function handleMessage(u, ws, msg) {
     }
     case 'owner':
       return handleOwner(u, msg);
+  }
+}
+
+let lastOwnerPing = 0;
+
+function notifyOwnerReport(res) {
+  const owner = db.users[eco.OWNER_EMAIL];
+  if (!owner) return;
+  const now = Date.now();
+  const quiet = now - lastOwnerPing < 30000;
+  lastOwnerPing = now;
+  sendUser(owner.uid, { type: 'reportPing', count: reports.counts().new, text: res.merged ? '' : '📬 דיווח חדש: ' + res.report.name, quiet });
+}
+
+function pingReporter(r) {
+  const targets = [r.uid].concat(r.also || []);
+  for (const uid of targets) {
+    sendUser(uid, { type: 'myReports', mine: reports.mine(uid), updated: true });
   }
 }
 
@@ -1022,6 +1092,7 @@ wss.on('connection', (ws, req) => {
         u.lastSeen = Date.now();
         store.touch();
         sendWs(ws, { type: 'hello', me: eco.publicUser(u), shop: eco.SHOP, freeAvatars: eco.FREE_AVATARS, config: configPayload() });
+        sendWs(ws, { type: 'myReports', mine: reports.mine(u.uid), quiet: true });
         const code = roomOf.get(u.uid);
         const room = code && rooms.get(code);
         if (room && room.host.players[u.uid]) {
