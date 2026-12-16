@@ -3645,3 +3645,16 @@ textarea:focus {
   cursor: pointer;
   user-select: none;
 }
+
+.legal {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  padding: 18px 12px 90px;
+  font-size: 0.8rem;
+  opacity: 0.7;
+}
+
+.legal a {
+  color: inherit;
+}
